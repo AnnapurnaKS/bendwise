@@ -1,0 +1,11 @@
+id,road,radius_m,deflection_deg,lat,lon,satellite_check
+C001,Adimali - Kumily Highway,24,101,9.982985,76.990896,yes
+C002,Adimali - Kumily Highway,25,147,9.982744,76.990649,yes
+C003,Adimali - Kumily Highway,27,155,9.984125,76.996724,yes
+C004,Adimali - Kumily Highway,28,84,9.983896,76.990081,partly
+C005,Adimali - Kumily Highway,31,77,9.976691,76.998097,partly
+C006,Koompanpara - Mankadavu Road,14,225,10.06272,76.99916,yes
+C007,Koompanpara - Mankadavu Road,15,170,9.99902,77.00373,yes
+C008,S-Shelliampara-Vellathooval road,15,170,9.977568,77.023538,yes
+C009,Adimali - Kumily Highway,24,140,9.980801,76.996772,yes
+C010,Adimali - Vellathooval - Rajaakkad Road,16,149,9.976187,77.023888,yes

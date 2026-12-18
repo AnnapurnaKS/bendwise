@@ -76,27 +76,37 @@ def analyse(roads, terrain="plain"):
     return all_curves, lines, origin
 
 
-def drive_route(lines, terrain="plain"):
-    """The longest line of the most important road class becomes the drive-mode route."""
-    if not lines:
-        return None
-    rank = {"motorway": 5, "trunk": 4, "primary": 3, "secondary": 2, "tertiary": 1}
-    best = max(lines, key=lambda L: (rank.get(L["props"].get("highway"), 0), L["length"]))
+def _route_from_line(L, terrain):
     step = 2  # keep every 2nd point (20 m) to keep the file small
-    route = [[round(float(a), 6), round(float(b), 6)] for a, b in best["ll"][::step]]
-    chain = [round(float(x), 1) for x in best["s"][::step]]
+    route = [[round(float(a), 6), round(float(b), 6)] for a, b in L["ll"][::step]]
+    chain = [round(float(x), 1) for x in L["s"][::step]]
     rc = [{
         "id": c["id"], "s0": c["s0"], "s1": c["s1"], "turn": c["turn"],
         "radius_m": round(c["radius_m"]), "safe_kmh": round(c["safe_kmh"]),
         "advisory_kmh": c["advisory_kmh"],
         "approach_kmh": round(c["approach_fwd_kmh"]),
         "gap_kmh": round(max(0.0, c["approach_fwd_kmh"] - c["safe_kmh"])),
-    } for c in best["curves"]]
+    } for c in L["curves"]]
     for c in rc:
         c["level"] = "red" if c["gap_kmh"] >= R.RED_GAP_KMH else "amber" if c["gap_kmh"] >= R.AMBER_GAP_KMH else "green"
-    return {"name": best["props"].get("name") or best["props"].get("ref") or best["props"].get("road"),
-            "road_kmh": R.road_speed_kmh(best["props"].get("highway"), best["props"].get("maxspeed"), terrain),
-            "coords": route, "chainage": chain, "curves": rc, "length_m": round(best["length"])}
+    p = L["props"]
+    return {"name": p.get("name") or p.get("ref") or p.get("road"),
+            "road_kmh": R.road_speed_kmh(p.get("highway"), p.get("maxspeed"), terrain),
+            "coords": route, "chainage": chain, "curves": rc, "length_m": round(L["length"]),
+            "red": sum(c["level"] == "red" for c in rc), "amber": sum(c["level"] == "amber" for c in rc)}
+
+
+def drive_routes(lines, terrain="plain", n=6):
+    """Routes for drive mode: the main road first, then the roads with the most dangerous bends."""
+    if not lines:
+        return []
+    rank = {"motorway": 5, "trunk": 4, "primary": 3, "secondary": 2, "tertiary": 1}
+    main = max(lines, key=lambda L: (rank.get(L["props"].get("highway"), 0), L["length"]))
+    routes = [_route_from_line(L, terrain) for L in lines if L["length"] >= 2000 or L is main]
+    main_r = next(r for r in routes if r["length_m"] == round(main["length"]) and r["name"] == (
+        main["props"].get("name") or main["props"].get("ref") or main["props"].get("road")))
+    others = sorted((r for r in routes if r is not main_r), key=lambda r: -(3 * r["red"] + r["amber"]))
+    return [main_r] + others[:n - 1]
 
 
 def write_outputs(name, label, curves, lines, origin, terrain="plain"):
@@ -138,7 +148,7 @@ def write_outputs(name, label, curves, lines, origin, terrain="plain"):
         "road_km": round(sum(L["length"] for L in lines) / 1000, 1),
         "assumptions": {"e": R.SUPERELEVATION_E, "f": R.SIDE_FRICTION_F, "accel": R.ACCEL_MS2,
                         "red_gap": R.RED_GAP_KMH, "amber_gap": R.AMBER_GAP_KMH},
-        "terrain": terrain, "curves": gj, "roads": roads, "route": drive_route(lines, terrain),
+        "terrain": terrain, "curves": gj, "roads": roads, "routes": drive_routes(lines, terrain),
     }
     with open(os.path.join(ROOT, "web", "data.js"), "w", encoding="utf-8") as f:
         f.write("window.BENDWISE = " + json.dumps(data) + ";\n")

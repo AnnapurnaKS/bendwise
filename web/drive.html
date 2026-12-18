@@ -18,6 +18,7 @@
   button.offm { background:var(--red); border-color:var(--red); }
   .sep { width:1px; height:24px; background:#36404f; margin:0 4px; }
   #route { color:#9aa3b5; font-size:12px; margin-left:auto; }
+  select { background:#232a37; color:#fff; border:1px solid #36404f; border-radius:8px; padding:7px 8px; font-size:13px; font-family:inherit; max-width:380px; }
   #main { flex:1; position:relative; }
   #map { position:absolute; inset:0; }
   .hud { position:absolute; z-index:500; background:var(--panel); border-radius:14px; padding:14px 18px; box-shadow:0 4px 18px rgba(0,0,0,.4); }
@@ -51,6 +52,7 @@
   <button data-x="1">1x</button><button data-x="5">5x</button><button data-x="15">15x</button>
   <div class="sep"></div>
   <a class="b" href="map.html">Back to map</a>
+  <select id="pick" title="Choose a road to drive"></select>
   <div id="route"></div>
 </div>
 <div id="main">
@@ -66,10 +68,17 @@
 
 <script>
 const D = window.BENDWISE;
-const R = D && D.route;
+const ROUTES = D ? (D.routes || (D.route ? [D.route] : [])) : [];
+const RI = Math.min(ROUTES.length - 1, Math.max(0, parseInt(new URLSearchParams(location.search).get('r') || '0')));
+const R = ROUTES[RI];
 if (!R) { document.body.innerHTML = '<p style="padding:30px">No route yet. Run <b>python run.py</b> first.</p>'; throw new Error('no data'); }
 const COL = { red:'#d7263d', amber:'#f39c12', green:'#2e9e5b' };
-document.getElementById('route').textContent = `${R.name} - ${(R.length_m/1000).toFixed(1)} km - ${R.curves.length} bends`;
+document.getElementById('route').textContent = `${(R.length_m/1000).toFixed(1)} km - ${R.curves.length} bends`;
+const pick = document.getElementById('pick');
+ROUTES.forEach((r, i) => { const o = document.createElement('option'); o.value = i;
+  o.textContent = `${r.name} (${(r.length_m/1000).toFixed(1)} km, ${r.red ?? '?'} red, ${r.amber ?? '?'} amber)`; pick.appendChild(o); });
+pick.value = RI;
+pick.onchange = () => { location.search = '?r=' + pick.value; };
 document.getElementById('banner').style.display = 'block';
 if (!D.synthetic) document.getElementById('banner').textContent = 'Driver behaviour is an illustrative model, not measured data.';
 
@@ -77,7 +86,7 @@ if (!D.synthetic) document.getElementById('banner').textContent = 'Driver behavi
 const ACC = 1.0;            // m/s^2 speeding up on straights
 const B_PLAN = 1.2;         // gentle braking when warned early
 const B_LATE = 3.0;         // hard braking when the bend is noticed late
-const SIGHT_M = 60;         // without warning, a blind bend is noticed this close
+const SIGHT_M = 40;         // without warning, a blind ghat bend is noticed this close
 const REACT_S = 1.5;        // reaction time after noticing
 const ALERT_M = 300;        // warning distance
 const VROAD = R.road_kmh / 3.6;

@@ -24,6 +24,7 @@ Then double-click:
 
 - `web/map.html`: agency view, the ranked "fix first" list and curve map (street and satellite)
 - `web/drive.html`: driver demo, a car drives the route with and without BendWise voice alerts
+  (pick the road from the dropdown; the roads with the most dangerous bends are listed first after the main road)
 
 Other options:
 
@@ -73,8 +74,9 @@ python -m tests.test_curves                         check the curve maths
 
 - `tests/test_curves.py` builds synthetic roads with known radii (25, 60, 80, 150 m) and checks that
   BendWise measures them within 15-25% and ignores gentle bends.
-- Satellite check: open the `satellite_link` for the top curves in the CSV and note in the
-  `satellite_check` column whether the bend is real and as sharp as measured.
+- Satellite check of the top 10 red curves on the Munnar corridor (Google satellite imagery, checked by eye):
+  **8 confirmed as sharp bends, 2 real bends but gentler than measured, 0 map errors.**
+  Results: `validation/satellite_check_munnar.csv`.
 
 ## Limitations
 
@@ -82,7 +84,9 @@ python -m tests.test_curves                         check the curve maths
   Top curves should be checked on satellite imagery.
 - Safe speed uses standard design values, not values measured on site. Wet or worn roads are less safe than shown.
 - BendWise flags high-risk geometry for human review. It does not predict individual crashes.
-- Drive mode uses an illustrative driver model. Real speed reductions need an on-road pilot with GPS traces.
+- Drive mode uses an illustrative driver model, not measured behaviour. Without alerts, the driver notices a blind bend
+  40 m ahead, reacts after 1.5 s and brakes at 3 m/s^2. With alerts, the driver is warned 300 m ahead and slows
+  gently to the advisory speed. Real speed reductions need an on-road pilot with GPS traces.
 - Not yet tested at night or in rain on the road. The night factor uses the OSM `lit` tag, which is often missing.
 
 ## Credits
