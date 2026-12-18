@@ -1,0 +1,2 @@
+numpy
+osmnx>=1.9

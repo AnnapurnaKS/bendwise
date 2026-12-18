@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BendWise - Curve risk map</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="data.js"></script>
+<style>
+  :root { --red:#d7263d; --amber:#f39c12; --green:#2e9e5b; --ink:#1d2330; --muted:#6b7385; --line:#e4e7ee; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:"Segoe UI", system-ui, sans-serif; color:var(--ink); display:flex; height:100vh; }
+  #side { width:360px; display:flex; flex-direction:column; border-right:1px solid var(--line); background:#fff; }
+  #head { padding:18px 20px 12px; border-bottom:1px solid var(--line); }
+  h1 { font-size:22px; margin:0; letter-spacing:-0.3px; }
+  h1 span { color:var(--red); }
+  .sub { color:var(--muted); font-size:13px; margin-top:4px; }
+  .warn { background:#fff4d6; border:1px solid #f1d58a; font-size:12px; padding:6px 8px; border-radius:6px; margin-top:8px; }
+  #stats { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; padding:12px 20px; border-bottom:1px solid var(--line); }
+  .stat { border-radius:8px; padding:8px; text-align:center; cursor:pointer; border:2px solid transparent; user-select:none; }
+  .stat.off { opacity:.35; }
+  .stat b { display:block; font-size:22px; }
+  .stat small { font-size:11px; text-transform:uppercase; letter-spacing:.5px; }
+  .s-red { background:#fde8eb; color:var(--red); } .s-amber { background:#fef3e0; color:#b9770e; } .s-green { background:#e5f5ec; color:var(--green); }
+  #listhead { padding:10px 20px 6px; font-size:12px; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:.6px; }
+  #list { overflow-y:auto; flex:1; }
+  .item { padding:9px 20px; border-bottom:1px solid #f1f3f7; cursor:pointer; display:flex; gap:10px; align-items:center; }
+  .item:hover { background:#f6f8fb; }
+  .dot { width:10px; height:10px; border-radius:50%; flex:none; }
+  .item .t { font-size:13px; font-weight:600; }
+  .item .d { font-size:12px; color:var(--muted); }
+  .item .gap { margin-left:auto; font-weight:700; font-size:13px; white-space:nowrap; }
+  #foot { padding:12px 20px; border-top:1px solid var(--line); display:flex; gap:8px; }
+  .btn { flex:1; text-align:center; padding:9px; border-radius:8px; text-decoration:none; font-size:13px; font-weight:600; border:1px solid var(--line); color:var(--ink); background:#fff; cursor:pointer; }
+  .btn.primary { background:var(--ink); color:#fff; border-color:var(--ink); }
+  #map { flex:1; }
+  .pop h3 { margin:0 0 6px; font-size:15px; }
+  .pop table { border-collapse:collapse; font-size:12px; }
+  .pop td { padding:2px 8px 2px 0; } .pop td:first-child { color:var(--muted); }
+  .pop .fix { margin-top:6px; font-size:12px; background:#f6f8fb; padding:6px; border-radius:6px; max-width:260px; }
+  .legend { background:#fff; padding:8px 10px; border-radius:8px; font-size:12px; box-shadow:0 1px 4px rgba(0,0,0,.2); line-height:1.7; }
+  .legend i { display:inline-block; width:18px; height:4px; margin-right:6px; vertical-align:middle; border-radius:2px; }
+</style>
+</head>
+<body>
+<div id="side">
+  <div id="head">
+    <h1>Bend<span>Wise</span></h1>
+    <div class="sub" id="label"></div>
+    <div class="warn" id="synth" style="display:none">Synthetic demo road, for testing only. Not real map data.</div>
+  </div>
+  <div id="stats">
+    <div class="stat s-red" data-l="red"><b id="n-red">0</b><small>Red</small></div>
+    <div class="stat s-amber" data-l="amber"><b id="n-amber">0</b><small>Amber</small></div>
+    <div class="stat s-green" data-l="green"><b id="n-green">0</b><small>Green</small></div>
+  </div>
+  <div id="listhead">Fix first: ranked by speed gap</div>
+  <div id="list"></div>
+  <div id="foot">
+    <a class="btn primary" href="drive.html">Drive mode</a>
+    <button class="btn" id="sat">Satellite view</button>
+  </div>
+</div>
+<div id="map"></div>
+
+<script>
+const D = window.BENDWISE;
+if (!D) { document.body.innerHTML = '<p style="padding:30px;font-family:sans-serif">No data yet. Run <b>python run.py</b> first.</p>'; }
+const COL = { red:'#d7263d', amber:'#f39c12', green:'#2e9e5b' };
+document.getElementById('label').textContent = `${D.label} - ${D.road_km} km of road analysed`;
+if (D.synthetic) document.getElementById('synth').style.display = 'block';
+for (const l of ['red','amber','green']) document.getElementById('n-'+l).textContent = D.counts[l];
+
+const map = L.map('map', { zoomControl:true }).setView(D.center, 13);
+const street = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+  { maxZoom:19, attribution:'&copy; OpenStreetMap contributors' }).addTo(map);
+const sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+  { maxZoom:19, attribution:'Imagery &copy; Esri' });
+let satOn = false;
+document.getElementById('sat').onclick = (e) => {
+  satOn = !satOn;
+  if (satOn) { map.removeLayer(street); sat.addTo(map); e.target.textContent = 'Street view'; }
+  else { map.removeLayer(sat); street.addTo(map); e.target.textContent = 'Satellite view'; }
+};
+
+// All analysed roads in grey underneath
+const roadLayer = L.layerGroup(D.roads.map(r => L.polyline(r.map(p => [p[1], p[0]]), { color:'#7d8597', weight:3, opacity:.55 }))).addTo(map);
+
+const visible = { red:true, amber:true, green:true };
+const layers = {};
+const feats = D.curves.features;
+
+function popup(p) {
+  return `<div class="pop"><h3>${p.id} - <span style="color:${COL[p.level]}">${p.level.toUpperCase()}</span></h3>
+  <table>
+    <tr><td>Road</td><td>${p.road}</td></tr>
+    <tr><td>Turn</td><td>${p.turn}, ${Math.round(p.deflection_deg)}&deg;</td></tr>
+    <tr><td>Radius</td><td>${Math.round(p.radius_m)} m</td></tr>
+    <tr><td>Safe speed</td><td>${Math.round(p.safe_kmh)} km/h (sign: ${p.advisory_kmh})</td></tr>
+    <tr><td>Likely approach</td><td>${Math.round(p.approach_kmh)} km/h</td></tr>
+    <tr><td>Speed gap</td><td><b>${Math.round(p.gap_kmh)} km/h</b></td></tr>
+    <tr><td>Straight before</td><td>${Math.round(p.tangent_m)} m</td></tr>
+    <tr><td>Lighting</td><td>${p.unlit ? 'not marked as lit' : 'lit'}</td></tr>
+  </table>
+  <div class="fix"><b>Suggested fix:</b> ${p.treatment}</div>
+  <div style="margin-top:6px;font-size:12px"><a target="_blank" href="https://www.google.com/maps/@${p.lat},${p.lon},19z/data=!3m1!1e3">Check on Google satellite</a></div></div>`;
+}
+
+feats.forEach(f => {
+  const p = f.properties;
+  const ll = f.geometry.coordinates.map(c => [c[1], c[0]]);
+  const w = p.level === 'red' ? 7 : p.level === 'amber' ? 6 : 4;
+  const line = L.polyline(ll, { color:COL[p.level], weight:w, opacity:.95 }).bindPopup(popup(p));
+  const grp = L.layerGroup([line]);
+  if (p.level === 'red') {
+    grp.addLayer(L.circleMarker([p.lat, p.lon], { radius:6, color:'#fff', weight:2, fillColor:COL.red, fillOpacity:1 }).bindPopup(popup(p)));
+  }
+  grp.addTo(map);
+  layers[p.id] = { grp, line, p };
+});
+
+function renderList() {
+  const box = document.getElementById('list');
+  box.innerHTML = '';
+  feats.filter(f => visible[f.properties.level]).slice(0, 50).forEach(f => {
+    const p = f.properties;
+    const el = document.createElement('div');
+    el.className = 'item';
+    el.innerHTML = `<span class="dot" style="background:${COL[p.level]}"></span>
+      <div><div class="t">#${p.rank} ${p.id} - ${p.turn} bend, R ${Math.round(p.radius_m)} m</div>
+      <div class="d">${p.road} - safe ${Math.round(p.safe_kmh)} vs ~${Math.round(p.approach_kmh)} km/h</div></div>
+      <span class="gap" style="color:${COL[p.level]}">+${Math.round(p.gap_kmh)}</span>`;
+    el.onclick = () => { map.fitBounds(layers[p.id].line.getBounds(), { maxZoom:17, padding:[60,60] }); layers[p.id].line.openPopup(); };
+    box.appendChild(el);
+  });
+}
+document.querySelectorAll('.stat').forEach(s => s.onclick = () => {
+  const l = s.dataset.l; visible[l] = !visible[l]; s.classList.toggle('off', !visible[l]);
+  Object.values(layers).forEach(o => { if (o.p.level === l) visible[l] ? o.grp.addTo(map) : map.removeLayer(o.grp); });
+  renderList();
+});
+renderList();
+
+const legend = L.control({ position:'bottomright' });
+legend.onAdd = () => { const d = L.DomUtil.create('div', 'legend');
+  d.innerHTML = `<b>Speed gap</b> (approach - safe)<br><i style="background:${COL.red}"></i>${D.assumptions.red_gap}+ km/h<br>
+  <i style="background:${COL.amber}"></i>${D.assumptions.amber_gap}-${D.assumptions.red_gap} km/h<br>
+  <i style="background:${COL.green}"></i>under ${D.assumptions.amber_gap} km/h<br><i style="background:#7d8597"></i>road analysed`; return d; };
+legend.addTo(map);
+
+if (feats.length) map.fitBounds(L.featureGroup(Object.values(layers).map(o => o.line)).getBounds(), { padding:[30,30] });
+</script>
+</body>
+</html>

@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BendWise - Drive mode</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="data.js"></script>
+<style>
+  :root { --red:#d7263d; --amber:#f39c12; --green:#2e9e5b; --ink:#141922; --panel:rgba(20,25,34,.92); }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:"Segoe UI", system-ui, sans-serif; background:#0e1117; color:#fff; height:100vh; display:flex; flex-direction:column; }
+  #top { display:flex; align-items:center; gap:10px; padding:10px 16px; background:var(--ink); border-bottom:1px solid #262d3a; flex-wrap:wrap; }
+  #top h1 { font-size:18px; margin:0 12px 0 0; } #top h1 span { color:var(--red); }
+  button, a.b { background:#232a37; color:#fff; border:1px solid #36404f; border-radius:8px; padding:7px 12px; font-size:13px; font-weight:600; cursor:pointer; text-decoration:none; font-family:inherit; }
+  button.on { background:var(--green); border-color:var(--green); }
+  button.offm { background:var(--red); border-color:var(--red); }
+  .sep { width:1px; height:24px; background:#36404f; margin:0 4px; }
+  #route { color:#9aa3b5; font-size:12px; margin-left:auto; }
+  #main { flex:1; position:relative; }
+  #map { position:absolute; inset:0; }
+  .hud { position:absolute; z-index:500; background:var(--panel); border-radius:14px; padding:14px 18px; box-shadow:0 4px 18px rgba(0,0,0,.4); }
+  #speedo { left:16px; top:16px; text-align:center; min-width:150px; }
+  #speed { font-size:64px; font-weight:800; line-height:1; font-variant-numeric:tabular-nums; }
+  #speedo small { color:#9aa3b5; font-size:13px; }
+  #mode { margin-top:8px; font-size:12px; font-weight:700; padding:3px 8px; border-radius:6px; display:inline-block; }
+  #next { right:16px; top:16px; min-width:230px; }
+  #next .k { color:#9aa3b5; font-size:12px; text-transform:uppercase; letter-spacing:.6px; }
+  #next .v { font-size:26px; font-weight:700; margin:2px 0; }
+  #next .adv { display:inline-flex; align-items:center; justify-content:center; width:58px; height:58px; border-radius:50%; background:#fff; color:#111; border:7px solid var(--red); font-weight:800; font-size:20px; float:right; margin-left:12px; }
+  #alert { left:50%; transform:translateX(-50%); top:16px; background:var(--red); font-size:20px; font-weight:700; display:none; animation:pulse 0.8s infinite alternate; }
+  @keyframes pulse { from { opacity:1; } to { opacity:.7; } }
+  #toast { left:16px; bottom:16px; font-size:14px; display:none; max-width:360px; }
+  #stats { right:16px; bottom:16px; font-size:13px; line-height:1.6; }
+  #stats b { font-size:18px; }
+  #chartwrap { height:170px; background:var(--ink); border-top:1px solid #262d3a; position:relative; }
+  #chart { width:100%; height:100%; display:block; }
+  #banner { position:absolute; left:50%; bottom:12px; transform:translateX(-50%); z-index:600; background:#fff4d6; color:#5a4300; font-size:12px; padding:5px 10px; border-radius:6px; display:none; }
+</style>
+</head>
+<body>
+<div id="top">
+  <h1>Bend<span>Wise</span> drive mode</h1>
+  <button id="play">Play</button>
+  <button id="restart">Restart</button>
+  <div class="sep"></div>
+  <button id="alerts" class="on">Alerts: ON</button>
+  <button id="voice" class="on">Voice: ON</button>
+  <div class="sep"></div>
+  <button data-x="1">1x</button><button data-x="5">5x</button><button data-x="15">15x</button>
+  <div class="sep"></div>
+  <a class="b" href="map.html">Back to map</a>
+  <div id="route"></div>
+</div>
+<div id="main">
+  <div id="map"></div>
+  <div class="hud" id="speedo"><div id="speed">0</div><small>km/h</small><br><span id="mode"></span></div>
+  <div class="hud" id="next"><span class="adv" id="adv">--</span><div class="k">Next bend</div><div class="v" id="ndist">--</div><div id="ninfo" style="color:#c7cdd9;font-size:13px"></div></div>
+  <div class="hud" id="alert"></div>
+  <div class="hud" id="toast"></div>
+  <div class="hud" id="stats"></div>
+  <div id="banner">Synthetic demo road. Driver behaviour is an illustrative model, not measured data.</div>
+</div>
+<div id="chartwrap"><canvas id="chart"></canvas></div>
+
+<script>
+const D = window.BENDWISE;
+const R = D && D.route;
+if (!R) { document.body.innerHTML = '<p style="padding:30px">No route yet. Run <b>python run.py</b> first.</p>'; throw new Error('no data'); }
+const COL = { red:'#d7263d', amber:'#f39c12', green:'#2e9e5b' };
+document.getElementById('route').textContent = `${R.name} - ${(R.length_m/1000).toFixed(1)} km - ${R.curves.length} bends`;
+document.getElementById('banner').style.display = 'block';
+if (!D.synthetic) document.getElementById('banner').textContent = 'Driver behaviour is an illustrative model, not measured data.';
+
+// ---- driver model (illustrative) ----
+const ACC = 1.0;            // m/s^2 speeding up on straights
+const B_PLAN = 1.2;         // gentle braking when warned early
+const B_LATE = 3.0;         // hard braking when the bend is noticed late
+const SIGHT_M = 60;         // without warning, a blind bend is noticed this close
+const REACT_S = 1.5;        // reaction time after noticing
+const ALERT_M = 300;        // warning distance
+const VROAD = R.road_kmh / 3.6;
+
+const ch = R.chainage, co = R.coords, curves = R.curves;
+const total = ch[ch.length - 1];
+
+function posAt(s) {
+  let lo = 0, hi = ch.length - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (ch[m] <= s) lo = m; else hi = m; }
+  const t = ch[hi] > ch[lo] ? (s - ch[lo]) / (ch[hi] - ch[lo]) : 0;
+  return [co[lo][1] + t * (co[hi][1] - co[lo][1]), co[lo][0] + t * (co[hi][0] - co[lo][0])];
+}
+function segment(s0, s1) {
+  const pts = [posAt(s0)];
+  for (let i = 0; i < ch.length; i++) if (ch[i] > s0 && ch[i] < s1) pts.push([co[i][1], co[i][0]]);
+  pts.push(posAt(s1)); return pts;
+}
+
+// ---- map ----
+const map = L.map('map', { zoomControl:false, attributionControl:true });
+L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+  { maxZoom:19, attribution:'&copy; OpenStreetMap contributors &copy; CARTO' }).addTo(map);
+L.polyline(co.map(c => [c[1], c[0]]), { color:'#8a93a6', weight:5, opacity:.7 }).addTo(map);
+curves.forEach(c => L.polyline(segment(c.s0, c.s1), { color:COL[c.level], weight:9, opacity:.95 })
+  .bindTooltip(`${c.id}: safe ${c.safe_kmh} km/h`).addTo(map));
+const car = L.circleMarker(posAt(0), { radius:10, color:'#fff', weight:3, fillColor:'#2f7cf6', fillOpacity:1 }).addTo(map);
+map.setView(posAt(0), 16);
+
+// ---- state ----
+let st, playing = false, mult = 5, alertsOn = true, voiceOn = true;
+const traces = { on:null, off:null };
+function reset() {
+  st = { s:0, v:VROAD * 0.8, t:0, passed:0, over:0, cur:{}, lastToast:0 };
+  traces[alertsOn ? 'on' : 'off'] = [];
+  document.getElementById('toast').style.display = 'none';
+  document.getElementById('alert').style.display = 'none';
+  updateMode(); drawChart(); hud();
+}
+
+function speak(text) {
+  if (!voiceOn || !window.speechSynthesis) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text); u.rate = 1.05; speechSynthesis.speak(u);
+}
+
+function step(dt) {
+  st.t += dt;
+  let target = VROAD;
+  let alertTxt = null;
+  for (const c of curves) {
+    if (c.s1 < st.s) continue;
+    const d = c.s0 - st.s;
+    if (d > 1500) break;
+    const cs = st.cur[c.id] || (st.cur[c.id] = {});
+    const warned = alertsOn && c.level !== 'green';
+    const vin = (warned ? c.advisory_kmh : c.safe_kmh) / 3.6;
+    if (d <= 0) { target = Math.min(target, vin); continue; }  // inside the bend
+    if (warned) {
+      if (d <= ALERT_M && !cs.alerted) {
+        cs.alerted = true;
+        const word = c.level === 'red' ? 'Sharp' : 'Caution,';
+        speak(`${word} ${c.turn} bend in ${Math.max(50, Math.round(d / 50) * 50)} metres. Slow to ${c.advisory_kmh}.`);
+      }
+      if (cs.alerted && d <= ALERT_M) alertTxt = `${c.level === 'red' ? 'SHARP' : 'CAUTION'} ${c.turn.toUpperCase()} BEND - SLOW TO ${c.advisory_kmh}`;
+      target = Math.min(target, Math.sqrt(vin * vin + 2 * B_PLAN * d));
+    } else {
+      if (d <= SIGHT_M && cs.seenAt === undefined) cs.seenAt = st.t;
+      if (cs.seenAt !== undefined && st.t - cs.seenAt >= REACT_S) target = Math.min(target, vin);
+    }
+  }
+  // speed update
+  if (st.v < target) st.v = Math.min(target, st.v + ACC * dt);
+  else {
+    st.v = Math.max(target, st.v - (alertsOn ? Math.max(B_PLAN, 2.5) : B_LATE) * dt);
+  }
+  const s_prev = st.s;
+  st.s = Math.min(total, st.s + st.v * dt);
+  // record bend entries
+  for (const c of curves) {
+    if (s_prev < c.s0 && st.s >= c.s0) {
+      st.passed++;
+      const kmh = st.v * 3.6, over = kmh > c.safe_kmh + 5;
+      if (over) st.over++;
+      toast(over ? `<b style="color:#ff6b7d">${c.id}: entered at ${Math.round(kmh)} km/h</b><br>Safe speed is ${c.safe_kmh} km/h - risk of running off the road`
+                 : `<b style="color:#5fd68f">${c.id}: entered at ${Math.round(kmh)} km/h</b><br>Within safe speed (${c.safe_kmh} km/h)`);
+    }
+  }
+  const tr = traces[alertsOn ? 'on' : 'off'];
+  if (!tr.length || st.s - tr[tr.length - 1][0] >= 5) tr.push([st.s, st.v * 3.6]);
+  const al = document.getElementById('alert');
+  if (alertTxt) { al.textContent = alertTxt; al.style.display = 'block'; } else al.style.display = 'none';
+  if (st.s >= total) { playing = false; document.getElementById('play').textContent = 'Play'; speak('Route complete.'); }
+}
+
+function toast(html) {
+  const t = document.getElementById('toast'); t.innerHTML = html; t.style.display = 'block';
+  st.lastToast = st.t;
+}
+
+function hud() {
+  const kmh = Math.round(st.v * 3.6);
+  const inCurve = curves.find(c => st.s >= c.s0 && st.s <= c.s1);
+  const sp = document.getElementById('speed');
+  sp.textContent = kmh;
+  sp.style.color = inCurve && kmh > inCurve.safe_kmh + 5 ? '#ff6b7d' : '#fff';
+  const nx = curves.find(c => c.s0 > st.s);
+  if (nx) {
+    document.getElementById('ndist').textContent = `${Math.round(nx.s0 - st.s)} m`;
+    document.getElementById('ninfo').innerHTML = `${nx.turn} bend, radius ${nx.radius_m} m<br>safe ${nx.safe_kmh} km/h - <span style="color:${COL[nx.level]}">${nx.level}</span>`;
+    const a = document.getElementById('adv'); a.style.display = ''; a.textContent = nx.advisory_kmh; a.style.borderColor = COL[nx.level];
+  } else { document.getElementById('ndist').textContent = 'none ahead'; document.getElementById('ninfo').textContent = ''; document.getElementById('adv').style.display = 'none'; }
+  document.getElementById('stats').innerHTML = `Bends passed: <b>${st.passed}</b><br>Entered too fast: <b style="color:${st.over ? '#ff6b7d' : '#5fd68f'}">${st.over}</b><br>Distance: ${(st.s/1000).toFixed(2)} / ${(total/1000).toFixed(2)} km`;
+  if (st.t - st.lastToast > 6) document.getElementById('toast').style.display = 'none';
+}
+
+function updateMode() {
+  const m = document.getElementById('mode');
+  m.textContent = alertsOn ? 'WITH BENDWISE' : 'WITHOUT BENDWISE';
+  m.style.background = alertsOn ? '#2e9e5b' : '#d7263d';
+}
+
+// ---- speed chart ----
+const cv = document.getElementById('chart'), cx = cv.getContext('2d');
+function drawChart() {
+  const w = cv.width = cv.clientWidth * devicePixelRatio, h = cv.height = cv.clientHeight * devicePixelRatio;
+  const k = devicePixelRatio, padL = 46 * k, padR = 16 * k, padT = 26 * k, padB = 22 * k;
+  const vmax = Math.max(R.road_kmh + 10, 60);
+  const X = s => padL + (w - padL - padR) * s / total, Y = v => h - padB - (h - padT - padB) * v / vmax;
+  cx.clearRect(0, 0, w, h);
+  cx.font = `${11 * k}px Segoe UI, sans-serif`; cx.fillStyle = '#9aa3b5';
+  for (let v = 0; v <= vmax; v += 20) { cx.strokeStyle = '#262d3a'; cx.beginPath(); cx.moveTo(padL, Y(v)); cx.lineTo(w - padR, Y(v)); cx.stroke(); cx.fillText(v, 8 * k, Y(v) + 4 * k); }
+  // bends: shaded band at safe speed
+  curves.forEach(c => { cx.fillStyle = COL[c.level] + '55'; cx.fillRect(X(c.s0), Y(c.safe_kmh), Math.max(2, X(c.s1) - X(c.s0)), h - padB - Y(c.safe_kmh));
+    cx.fillStyle = COL[c.level]; cx.fillRect(X(c.s0) - 2 * k, Y(c.safe_kmh) - 1.5 * k, X(c.s1) - X(c.s0) + 4 * k, 3 * k); });
+  const line = (tr, col, wd) => { if (!tr || tr.length < 2) return; cx.strokeStyle = col; cx.lineWidth = wd * k; cx.beginPath();
+    tr.forEach((p, i) => i ? cx.lineTo(X(p[0]), Y(p[1])) : cx.moveTo(X(p[0]), Y(p[1]))); cx.stroke(); cx.lineWidth = 1; };
+  line(traces.off, '#ff6b7d', alertsOn ? 1.5 : 2.5);
+  line(traces.on, '#5fd68f', alertsOn ? 2.5 : 1.5);
+  if (st) { cx.strokeStyle = '#fff'; cx.setLineDash([4 * k, 4 * k]); cx.beginPath(); cx.moveTo(X(st.s), padT); cx.lineTo(X(st.s), h - padB); cx.stroke(); cx.setLineDash([]); }
+  cx.fillStyle = '#c7cdd9'; cx.font = `${12 * k}px Segoe UI, sans-serif`;
+  cx.fillText('Speed (km/h) along the route.  Coloured bars = safe speed in each bend.', padL, 16 * k);
+  cx.fillStyle = '#5fd68f'; cx.fillText('with BendWise', w - padR - 230 * k, 16 * k);
+  cx.fillStyle = '#ff6b7d'; cx.fillText('without BendWise', w - padR - 120 * k, 16 * k);
+}
+
+// ---- loop ----
+let last = null, frame = 0;
+function loop(ts) {
+  if (last === null) last = ts;
+  const dt = Math.min(0.1, (ts - last) / 1000); last = ts;
+  if (playing) {
+    let left = dt * mult;
+    while (left > 0) { const d = Math.min(0.05, left); step(d); left -= d; if (!playing) break; }
+    const p = posAt(st.s); car.setLatLng(p);
+    if (frame++ % 2 === 0) map.panTo(p, { animate:false });
+    hud(); drawChart();
+  }
+  requestAnimationFrame(loop);
+}
+
+document.getElementById('play').onclick = e => { playing = !playing; e.target.textContent = playing ? 'Pause' : 'Play';
+  if (playing && st.s >= total) reset(); };
+document.getElementById('restart').onclick = () => { reset(); car.setLatLng(posAt(0)); map.setView(posAt(0), 16); };
+document.getElementById('alerts').onclick = e => { alertsOn = !alertsOn; e.target.textContent = alertsOn ? 'Alerts: ON' : 'Alerts: OFF';
+  e.target.className = alertsOn ? 'on' : 'offm'; reset(); car.setLatLng(posAt(0)); map.setView(posAt(0), 16); };
+document.getElementById('voice').onclick = e => { voiceOn = !voiceOn; e.target.textContent = voiceOn ? 'Voice: ON' : 'Voice: OFF';
+  e.target.className = voiceOn ? 'on' : ''; if (!voiceOn && window.speechSynthesis) speechSynthesis.cancel(); };
+document.querySelectorAll('[data-x]').forEach(b => b.onclick = () => { mult = +b.dataset.x;
+  document.querySelectorAll('[data-x]').forEach(x => x.classList.toggle('on', x === b)); });
+document.querySelector('[data-x="5"]').classList.add('on');
+window.addEventListener('resize', drawChart);
+reset();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
