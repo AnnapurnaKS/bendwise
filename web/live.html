@@ -7,8 +7,8 @@
 <title>BendWise Live - bend warnings</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="corridors.js"></script>
-<script src="common.js"></script>
+<script src="corridors.js?v=20261219c"></script>
+<script src="common.js?v=20261219c"></script>
 <style>
   :root { --red:#d7263d; --amber:#f39c12; --green:#2e9e5b; --panel:#161b24; --line:#2a3240; --muted:#9aa3b5; }
   * { box-sizing:border-box; }
@@ -279,7 +279,7 @@ function loadAll(cb) {
   let left = items.length;
   if (!left) { $('status').textContent = 'No corridors yet. Run python run.py first.'; return; }
   items.forEach(it => {
-    const s = document.createElement('script'); s.src = 'data/' + it.name + '.js';
+    const s = document.createElement('script'); s.src = 'data/' + it.name + '.js?v=' + (window.BENDWISE_BUILD || '');
     s.onload = () => { const D = window.BENDWISE_DATA[it.name]; if (D && D.roads_s) { prepare(it.name, D); drawCorridor(corridors[it.name]); }
       if (--left === 0) cb(); };
     s.onerror = () => { if (--left === 0) cb(); };

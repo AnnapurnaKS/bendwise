@@ -217,8 +217,10 @@ def update_index(name, entry):
     items = sorted(idx.values(), key=lambda e: (e["synthetic"], order.index(e["name"]) if e["name"] in order else 99))
     with open(path, "w", encoding="utf-8") as f:
         json.dump(idx, f, indent=1)
+    import time
     with open(os.path.join(ROOT, "web", "corridors.js"), "w", encoding="utf-8") as f:
         f.write("window.BENDWISE_CORRIDORS = " + json.dumps(items) + ";\n")
+        f.write(f"window.BENDWISE_BUILD = {json.dumps(time.strftime('%Y%m%d%H%M%S'))};\n")  # makes browsers fetch fresh data
 
 
 def main():

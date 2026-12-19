@@ -12,7 +12,7 @@ window.BW = (function () {
     const name = param('c') || (items[0] && items[0].name);
     if (!name) return noData();
     const s = document.createElement('script');
-    s.src = 'data/' + name + '.js';
+    s.src = 'data/' + name + '.js?v=' + (window.BENDWISE_BUILD || '');
     s.onload = () => (window.BENDWISE_DATA && window.BENDWISE_DATA[name]) ? cb(window.BENDWISE_DATA[name], name) : noData();
     s.onerror = noData;
     document.head.appendChild(s);
