@@ -3,9 +3,9 @@
   "name": "munnar",
   "label": "Adimali - Munnar ghat corridor, Kerala",
   "counts": {
-   "red": 28,
-   "amber": 545,
-   "green": 1050
+   "red": 25,
+   "amber": 529,
+   "green": 1069
   },
   "road_km": 160.6,
   "curves": 1623,
@@ -22,9 +22,9 @@
   "name": "kallatty",
   "label": "Kallatty ghat (Ooty - Masinagudi), Nilgiris, Tamil Nadu",
   "counts": {
-   "red": 22,
+   "red": 21,
    "amber": 52,
-   "green": 155
+   "green": 156
   },
   "road_km": 27.7,
   "curves": 229,
@@ -58,6 +58,20 @@
   "curves": 371,
   "synthetic": false,
   "terrain": "hill",
+  "validated": null
+ },
+ "demo": {
+  "name": "demo",
+  "label": "Demo ghat road (synthetic, for testing)",
+  "counts": {
+   "red": 4,
+   "amber": 2,
+   "green": 2
+  },
+  "road_km": 4.6,
+  "curves": 8,
+  "synthetic": true,
+  "terrain": "plain",
   "validated": null
  }
 }

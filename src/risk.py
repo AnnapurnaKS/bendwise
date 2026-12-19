@@ -19,8 +19,10 @@ AMBER_GAP_KMH = 10
 UNLIT_FACTOR = 1.15  # extra weight for curves on roads not marked as lit
 
 
-def safe_speed_kmh(radius_m, e=SUPERELEVATION_E, f=SIDE_FRICTION_F):
-    """v = sqrt(127 * R * (e + f)), v in km/h, R in metres."""
+def safe_speed_kmh(radius_m, e=None, f=None):
+    """v = sqrt(127 * R * (e + f)), v in km/h, R in metres. Defaults read at call time (for sensitivity tests)."""
+    e = SUPERELEVATION_E if e is None else e
+    f = SIDE_FRICTION_F if f is None else f
     return math.sqrt(127.0 * max(radius_m, 1.0) * (e + f))
 
 
@@ -35,8 +37,9 @@ def road_speed_kmh(highway, maxspeed=None, terrain="plain"):
     return v
 
 
-def approach_speed_kmh(v_start_kmh, tangent_m, v_road_kmh, accel=ACCEL_MS2):
+def approach_speed_kmh(v_start_kmh, tangent_m, v_road_kmh, accel=None):
     """Speed a driver can reach after `tangent_m` of straight, starting at v_start."""
+    accel = ACCEL_MS2 if accel is None else accel
     v0 = v_start_kmh / 3.6
     v = math.sqrt(v0 * v0 + 2.0 * accel * tangent_m) * 3.6
     return min(v, v_road_kmh)
@@ -71,23 +74,63 @@ def score_curves(curves, highway, maxspeed=None, lit=None, terrain="plain"):
         c["road_kmh"] = v_road
         c["unlit"] = unlit
 
-    # Forward direction: speed carried out of the previous curve
+    # Free run-up: distance since the last bend that actually slows the driver.
+    # Gentle bends whose safe speed is at least the road speed do not slow anyone, so they count as straight.
+    slows = lambda c: c["safe_kmh"] < v_road - 5.0
+    # after_*_kmh: safe speed of the bend the driver comes out of (road speed if none)
+    # edge_*: the run-up reaches the end of the mapped road, so what comes before is unknown
     for idx, c in enumerate(curves):
-        v_prev = curves[idx - 1]["safe_kmh"] if idx > 0 else v_road
-        c["approach_fwd_kmh"] = approach_speed_kmh(v_prev, c["tangent_fwd_m"], v_road)
-    # Reverse direction
+        run, after, edge = c["tangent_fwd_m"], v_road, idx == 0
+        if idx > 0:
+            p = curves[idx - 1]
+            if slows(p):
+                after = p["safe_kmh"]
+            else:
+                run += p["length_m"] + p["runup_fwd_m"]
+                after, edge = p["after_fwd_kmh"], p["edge_fwd"]
+        c["runup_fwd_m"], c["after_fwd_kmh"], c["edge_fwd"] = run, after, edge
     for idx in range(len(curves) - 1, -1, -1):
         c = curves[idx]
-        v_prev = curves[idx + 1]["safe_kmh"] if idx + 1 < len(curves) else v_road
-        c["approach_bwd_kmh"] = approach_speed_kmh(v_prev, c["tangent_bwd_m"], v_road)
+        run, after, edge = c["tangent_bwd_m"], v_road, idx == len(curves) - 1
+        if idx + 1 < len(curves):
+            p = curves[idx + 1]
+            if slows(p):
+                after = p["safe_kmh"]
+            else:
+                run += p["length_m"] + p["runup_bwd_m"]
+                after, edge = p["after_bwd_kmh"], p["edge_bwd"]
+        c["runup_bwd_m"], c["after_bwd_kmh"], c["edge_bwd"] = run, after, edge
+
+    # Speed is carried bend to bend: a driver leaves a bend at the lower of its safe speed and the
+    # speed they actually had (they keep accelerating through a bend that is gentler than their speed).
+    def exit_speed(c, v_arrive):
+        return min(c["safe_kmh"], approach_speed_kmh(v_arrive, c["length_m"], v_road))
+
+    v_out = v_road  # start of the road line: assume the usual road speed
+    for c in curves:  # forward direction
+        c["approach_fwd_kmh"] = approach_speed_kmh(v_out, c["tangent_fwd_m"], v_road)
+        v_out = exit_speed(c, min(c["approach_fwd_kmh"], c["safe_kmh"]))
+    v_out = v_road
+    for c in reversed(curves):  # reverse direction
+        c["approach_bwd_kmh"] = approach_speed_kmh(v_out, c["tangent_bwd_m"], v_road)
+        v_out = exit_speed(c, min(c["approach_bwd_kmh"], c["safe_kmh"]))
 
     for c in curves:
         gap_f = c["approach_fwd_kmh"] - c["safe_kmh"]
         gap_b = c["approach_bwd_kmh"] - c["safe_kmh"]
         if gap_f >= gap_b:
-            c["gap_kmh"], c["worst_dir"], c["approach_kmh"], c["tangent_m"] = gap_f, "fwd", c["approach_fwd_kmh"], c["tangent_fwd_m"]
+            c["gap_kmh"], c["worst_dir"], c["approach_kmh"], c["tangent_m"] = gap_f, "fwd", c["approach_fwd_kmh"], c["runup_fwd_m"]
+            c["after_kmh"], c["edge"] = c["after_fwd_kmh"], c["edge_fwd"]
         else:
-            c["gap_kmh"], c["worst_dir"], c["approach_kmh"], c["tangent_m"] = gap_b, "bwd", c["approach_bwd_kmh"], c["tangent_bwd_m"]
+            c["gap_kmh"], c["worst_dir"], c["approach_kmh"], c["tangent_m"] = gap_b, "bwd", c["approach_bwd_kmh"], c["runup_bwd_m"]
+            c["after_kmh"], c["edge"] = c["after_bwd_kmh"], c["edge_bwd"]
+        run = round(c["tangent_m"])
+        if c["after_kmh"] < v_road - 5.0:
+            c["comes_after"] = f"{run} m after a bend taken at {round(c['after_kmh'])} km/h"
+        elif c["edge"]:
+            c["comes_after"] = f"{run} m from the edge of the mapped area (road speed assumed)"
+        else:
+            c["comes_after"] = f"{run} m straight"
         c["gap_kmh"] = max(0.0, c["gap_kmh"])
         c["level"] = "red" if c["gap_kmh"] >= RED_GAP_KMH else "amber" if c["gap_kmh"] >= AMBER_GAP_KMH else "green"
         c["score"] = round(c["gap_kmh"] * (UNLIT_FACTOR if unlit else 1.0), 1)

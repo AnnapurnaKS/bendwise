@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BendWise - Satellite check</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="corridors.js"></script>
+<script src="common.js"></script>
+<style>
+  :root { --red:#d7263d; --amber:#f39c12; --green:#2e9e5b; --ink:#1d2330; --muted:#6b7385; --line:#e4e7ee; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:"Segoe UI", system-ui, sans-serif; color:var(--ink); display:flex; height:100vh; }
+  #side { width:330px; display:flex; flex-direction:column; border-right:1px solid var(--line); }
+  #head { padding:16px 18px 12px; border-bottom:1px solid var(--line); }
+  h1 { font-size:19px; margin:0 0 4px; } h1 a { color:inherit; text-decoration:none; } h1 span { color:var(--red); }
+  .sub { font-size:13px; color:var(--muted); line-height:1.45; }
+  select { width:100%; margin-top:10px; padding:7px 8px; border:1px solid var(--line); border-radius:8px; font-family:inherit; font-size:13px; }
+  #sum { padding:10px 18px; border-bottom:1px solid var(--line); font-size:13px; }
+  #sum b { font-size:16px; }
+  #list { flex:1; overflow-y:auto; }
+  .it { display:flex; align-items:center; gap:10px; padding:8px 18px; border-bottom:1px solid #f1f3f7; cursor:pointer; font-size:13px; }
+  .it.on { background:#eef4ff; }
+  .it .ans { margin-left:auto; font-size:11px; font-weight:700; padding:2px 7px; border-radius:10px; background:#eef0f4; color:var(--muted); }
+  .ans.yes { background:#e5f5ec; color:#1f6b3f; } .ans.partly { background:#fef3e0; color:#9a6208; } .ans.no { background:#fde8eb; color:var(--red); }
+  #foot { padding:12px 18px; border-top:1px solid var(--line); display:flex; flex-direction:column; gap:6px; font-size:12px; color:var(--muted); }
+  #foot button { padding:10px; border-radius:8px; border:1px solid var(--ink); background:var(--ink); color:#fff; font-weight:600; font-family:inherit; cursor:pointer; }
+  #main { flex:1; display:flex; flex-direction:column; }
+  #map { flex:1; }
+  #ask { padding:14px 18px; border-top:1px solid var(--line); background:#fff; }
+  #q { font-size:15px; margin-bottom:10px; }
+  #q b { font-size:17px; }
+  .choices { display:flex; gap:8px; flex-wrap:wrap; }
+  .choices button { padding:11px 14px; border-radius:10px; border:1px solid var(--line); background:#fff; font-family:inherit; font-size:14px; cursor:pointer; }
+  .choices button:hover { background:#f6f8fb; }
+  .choices button kbd { font-size:11px; color:var(--muted); margin-left:6px; }
+  .choices .y { border-color:var(--green); color:#1f6b3f; font-weight:700; }
+  .help { font-size:12.5px; color:var(--muted); margin-top:8px; }
+</style>
+</head>
+<body>
+<div id="side">
+  <div id="head">
+    <h1><a href="index.html">Bend<span>Wise</span></a> satellite check</h1>
+    <div class="sub">For each top-ranked bend, look at the satellite photo. The <b>dashed yellow circle</b> is the radius
+      BendWise measured. Does the road follow it?</div>
+    <select id="corr"></select>
+  </div>
+  <div id="sum"></div>
+  <div id="list"></div>
+  <div id="foot">
+    <button id="dl">Download results (CSV)</button>
+    Save the file into the project's <b>validation</b> folder, then run <b>python run.py</b>: the results appear on the map and home page.
+  </div>
+</div>
+<div id="main">
+  <div id="map"></div>
+  <div id="ask">
+    <div id="q"></div>
+    <div class="choices">
+      <button class="y" data-a="fits">Fits the circle<kbd>1</kbd></button>
+      <button data-a="gentler">Road is gentler than circle<kbd>2</kbd></button>
+      <button data-a="sharper">Road is sharper than circle<kbd>3</kbd></button>
+      <button data-a="no_bend">No bend here<kbd>4</kbd></button>
+      <button data-a="">Skip<kbd>&rarr;</kbd></button>
+    </div>
+    <div class="help">"Gentler" or "sharper" still means a real bend, just measured a bit off (recorded as <i>partly</i>).
+      "No bend here" means a map error.</div>
+  </div>
+</div>
+<script>
+BW.loadCorridor(init);
+function init(D, cname) {
+  BW.corridorPicker(document.getElementById('corr'), cname);
+  const N = +(BW.param('n') || 20);
+  const feats = D.curves.features.filter(f => f.properties.level === 'red').concat(
+                D.curves.features.filter(f => f.properties.level !== 'red')).slice(0, N);
+  const SAVE = 'bw_check_' + cname;
+  let answers = {};
+  feats.forEach(f => { const c = f.properties.check; if (c) answers[f.properties.id] = c === 'yes' ? 'fits' : c === 'no' ? 'no_bend' : 'gentler'; });
+  try { Object.assign(answers, JSON.parse(localStorage.getItem(SAVE) || '{}')); } catch (e) {}
+  const toCheck = a => a === 'fits' ? 'yes' : a === 'no_bend' ? 'no' : (a ? 'partly' : '');
+
+  const map = L.map('map');
+  BW.baseLayers(map, ['satellite']);
+  const grp = L.layerGroup().addTo(map);
+  let cur = 0;
+
+  function show(i) {
+    cur = Math.max(0, Math.min(feats.length - 1, i));
+    const f = feats[cur], p = f.properties;
+    grp.clearLayers();
+    L.circle([p.clat, p.clon], { radius: p.radius_m, color:'#ffe14d', weight:3, dashArray:'8 7', fill:false }).addTo(grp);
+    L.circleMarker([p.clat, p.clon], { radius:3, color:'#ffe14d', fillOpacity:1 }).addTo(grp);
+    L.polyline(f.geometry.coordinates.map(c => [c[1], c[0]]), { color:'#00e5ff', weight:3, opacity:.9 }).addTo(grp);
+    map.setView([p.lat, p.lon], p.radius_m < 40 ? 19 : p.radius_m < 120 ? 18 : 17);
+    document.getElementById('q').innerHTML = `<b>${cur + 1} / ${feats.length} &middot; ${p.id}</b> &middot; ${p.road} &middot;
+      measured radius <b>${Math.round(p.radius_m)} m</b>, ${Math.round(p.deflection_deg)}&deg; ${p.turn} turn
+      &nbsp;<a target="_blank" href="https://www.google.com/maps/@${p.lat},${p.lon},19z/data=!3m1!1e3">open in Google satellite</a>`;
+    render();
+  }
+  function render() {
+    const box = document.getElementById('list'); box.innerHTML = '';
+    feats.forEach((f, i) => { const p = f.properties, a = answers[p.id] || '', c = toCheck(a);
+      const el = document.createElement('div'); el.className = 'it' + (i === cur ? ' on' : '');
+      el.innerHTML = `<span>#${i + 1} ${p.id} &middot; R ${Math.round(p.radius_m)} m</span><span class="ans ${c}">${c || 'not checked'}</span>`;
+      el.onclick = () => show(i); box.appendChild(el); });
+    const vals = feats.map(f => toCheck(answers[f.properties.id])).filter(Boolean);
+    const n = k => vals.filter(v => v === k).length;
+    document.getElementById('sum').innerHTML = `Checked <b>${vals.length}</b> of ${feats.length}: &nbsp;
+      <span style="color:#1f6b3f"><b>${n('yes')}</b> fit</span> &nbsp; <span style="color:#9a6208"><b>${n('partly')}</b> partly</span>
+      &nbsp; <span style="color:#d7263d"><b>${n('no')}</b> map errors</span>`;
+    const on = document.querySelector('.it.on'); if (on) on.scrollIntoView({ block:'nearest' });
+  }
+  function answer(a) {
+    const id = feats[cur].properties.id;
+    if (a) answers[id] = a;
+    try { localStorage.setItem(SAVE, JSON.stringify(answers)); } catch (e) {}
+    show(cur + 1);
+  }
+  document.querySelectorAll('.choices button').forEach(b => b.onclick = () => answer(b.dataset.a));
+  document.addEventListener('keydown', e => {
+    if (e.target.tagName === 'SELECT') return;
+    const k = { '1':'fits', '2':'gentler', '3':'sharper', '4':'no_bend' }[e.key];
+    if (k) answer(k); else if (e.key === 'ArrowRight') show(cur + 1); else if (e.key === 'ArrowLeft') show(cur - 1);
+  });
+  document.getElementById('dl').onclick = () => {
+    const rows = [['id','road','radius_m','deflection_deg','lat','lon','satellite_check','detail']];
+    feats.forEach(f => { const p = f.properties, a = answers[p.id]; if (!a) return;
+      rows.push([p.id, p.road, Math.round(p.radius_m), Math.round(p.deflection_deg), p.lat, p.lon, toCheck(a), a]); });
+    const csv = rows.map(r => r.map(v => /[",]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : v).join(',')).join('\n');
+    const el = document.createElement('a'); el.href = URL.createObjectURL(new Blob([csv], { type:'text/csv' }));
+    el.download = `satellite_check_${cname}.csv`; el.click();
+  };
+  show(0);
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0e1117">
+<title>BendWise Live - bend warnings</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="corridors.js"></script>
+<script src="common.js"></script>
+<style>
+  :root { --red:#d7263d; --amber:#f39c12; --green:#2e9e5b; --panel:#161b24; --line:#2a3240; --muted:#9aa3b5; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; background:#0e1117; color:#fff; font-family:"Segoe UI", system-ui, sans-serif; }
+  body { display:flex; flex-direction:column; }
+  #bar { display:flex; align-items:center; gap:10px; padding:10px 14px; background:#141922; border-bottom:1px solid var(--line); }
+  #bar .logo { font-weight:700; font-size:17px; } #bar .logo span { color:#ff4d62; }
+  #bar a { color:var(--muted); font-size:13px; text-decoration:none; margin-left:auto; }
+  #map { flex:1 1 45%; min-height:200px; }
+  #panel { flex:0 0 auto; background:var(--panel); border-top:1px solid var(--line); padding:14px 16px 18px; }
+  .row { display:flex; gap:12px; align-items:stretch; }
+  .box { background:#0f141c; border:1px solid var(--line); border-radius:14px; padding:12px 14px; }
+  #spd { text-align:center; min-width:120px; }
+  #spd b { display:block; font-size:54px; line-height:1; font-variant-numeric:tabular-nums; }
+  #spd small { color:var(--muted); }
+  #nx { flex:1; display:flex; align-items:center; gap:12px; }
+  #nx .sign { flex:none; width:64px; height:64px; border-radius:50%; background:#fff; color:#111; border:8px solid var(--green);
+    display:flex; align-items:center; justify-content:center; font-weight:800; font-size:20px; }
+  #nx .k { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.6px; }
+  #nx .d { font-size:28px; font-weight:700; }
+  #nx .i { font-size:13px; color:#c7cdd9; }
+  #alert { display:none; margin-top:12px; border-radius:14px; padding:14px; font-size:22px; font-weight:800; text-align:center; background:var(--red); animation:pulse .8s infinite alternate; }
+  @keyframes pulse { from { opacity:1 } to { opacity:.75 } }
+  #status { margin-top:10px; font-size:12.5px; color:var(--muted); line-height:1.5; }
+  #status b { color:#fff; font-weight:600; }
+  .btns { display:flex; gap:8px; margin-top:12px; flex-wrap:wrap; }
+  button, select { font-family:inherit; font-size:14px; border-radius:10px; border:1px solid #36404f; background:#232a37; color:#fff; padding:10px 12px; }
+  button.go { background:var(--green); border-color:var(--green); font-weight:700; }
+  button.stop { background:var(--red); border-color:var(--red); font-weight:700; }
+  #start { position:fixed; inset:0; z-index:2000; background:rgba(14,17,23,.97); display:flex; align-items:center; justify-content:center; padding:20px; }
+  #start .card { max-width:460px; background:var(--panel); border:1px solid var(--line); border-radius:18px; padding:24px; }
+  #start h2 { margin:0 0 8px; font-size:24px; }
+  #start p { color:#c7cdd9; font-size:14.5px; line-height:1.55; margin:0 0 12px; }
+  #start .warn { background:#3a2a05; color:#ffd98a; border-radius:10px; padding:10px 12px; font-size:13px; margin:12px 0 16px; line-height:1.5; }
+  #start button { width:100%; margin-top:8px; padding:14px; font-size:16px; }
+  #start .rep { display:flex; gap:8px; margin-top:8px; } #start .rep select { flex:1; min-width:0; }
+  .muted { color:var(--muted); }
+</style>
+</head>
+<body>
+<div id="bar"><div class="logo">Bend<span>Wise</span> Live</div><a href="index.html">Home</a></div>
+<div id="map"></div>
+<div id="panel">
+  <div class="row">
+    <div class="box" id="spd"><b id="speed">--</b><small>km/h</small></div>
+    <div class="box" id="nx"><div class="sign" id="sign">--</div>
+      <div><div class="k">Next bend</div><div class="d" id="ndist">--</div><div class="i" id="ninfo">Waiting for GPS...</div></div></div>
+  </div>
+  <div id="alert"></div>
+  <div id="status">Not started.</div>
+  <div class="btns">
+    <button id="mute">Voice: ON</button>
+    <button id="log">Download trip log</button>
+    <button id="stopbtn" class="stop">Stop</button>
+  </div>
+</div>
+
+<div id="start"><div class="card">
+  <h2>Bend warnings on your phone</h2>
+  <p>BendWise Live uses your phone's GPS to follow you along the analysed roads, and speaks a warning about
+     300 m before each dangerous bend in your direction of travel.</p>
+  <div class="warn"><b>Safety:</b> mount the phone or give it to a passenger. Never handle the phone while driving.
+     This is a research prototype: always follow road signs and drive to the conditions.</div>
+  <button class="go" id="golive">Start live warnings (GPS)</button>
+  <p style="margin:16px 0 4px" class="muted">No road nearby? Test it with a replayed trip:</p>
+  <div class="rep"><select id="rcorr"></select><select id="rroute"></select></div>
+  <button id="goreplay">Start replay</button>
+</div></div>
+
+<script>
+// ---------------- settings ----------------
+const ALERT_MIN_M = 200, ALERT_MAX_M = 400, ALERT_SECONDS = 15;  // warn ~15 s ahead, 200-400 m
+const SNAP_MAX_M = 40;          // GPS fix must be this close to an analysed road
+const OVERSPEED_KMH = 5;        // tolerance above the advisory speed
+
+const COL = { red:'#d7263d', amber:'#f39c12', green:'#2e9e5b' };
+const $ = id => document.getElementById(id);
+let voiceOn = true, running = false, watchId = null, replayTimer = null, wakeLock = null;
+const corridors = {};            // name -> prepared data
+const tripLog = [];
+
+// ---------------- geometry ----------------
+function proj(c, lat, lon) { return [(lon - c.lon0) * c.kx, (lat - c.lat0) * 110574]; }
+
+function prepare(name, D) {
+  const lat0 = D.center[0], lon0 = D.center[1];
+  const c = { name, label: D.label, lat0, lon0, kx: 111320 * Math.cos(lat0 * Math.PI / 180), lines: [], curvesByLine: {} };
+  D.roads.forEach((coords, i) => {
+    const pts = coords.map(p => proj(c, p[1], p[0]));
+    c.lines.push({ pts, s: D.roads_s[i], name: D.roads_name[i] });
+  });
+  let minx = 1e9, maxx = -1e9, miny = 1e9, maxy = -1e9;
+  c.lines.forEach(L => L.pts.forEach(([x, y]) => { minx = Math.min(minx, x); maxx = Math.max(maxx, x); miny = Math.min(miny, y); maxy = Math.max(maxy, y); }));
+  c.bbox = [minx - 300, miny - 300, maxx + 300, maxy + 300];
+  D.curves.features.forEach(f => {
+    const p = f.properties;
+    (c.curvesByLine[p.line] = c.curvesByLine[p.line] || []).push(p);
+  });
+  Object.values(c.curvesByLine).forEach(a => a.sort((u, v) => u.s0 - v.s0));
+  c.D = D;
+  corridors[name] = c;
+}
+
+// nearest point on any road of any corridor: {c, line, s, dist}
+function snap(lat, lon) {
+  let best = null;
+  for (const c of Object.values(corridors)) {
+    const [x, y] = proj(c, lat, lon);
+    if (x < c.bbox[0] || x > c.bbox[2] || y < c.bbox[1] || y > c.bbox[3]) continue;
+    c.lines.forEach((L, li) => {
+      const P = L.pts;
+      for (let i = 0; i < P.length - 1; i++) {
+        const ax = P[i][0], ay = P[i][1], bx = P[i + 1][0], by = P[i + 1][1];
+        const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy || 1;
+        let t = ((x - ax) * dx + (y - ay) * dy) / l2; t = Math.max(0, Math.min(1, t));
+        const px = ax + t * dx, py = ay + t * dy, d = Math.hypot(x - px, y - py);
+        if (!best || d < best.dist) best = { c, line: li, s: L.s[i] + t * (L.s[i + 1] - L.s[i]), dist: d, tx: dx, ty: dy };
+      }
+    });
+  }
+  return best;
+}
+
+function distToCorridor(lat, lon) {
+  let best = null;
+  for (const c of Object.values(corridors)) {
+    const [x, y] = proj(c, lat, lon);
+    const dx = Math.max(c.bbox[0] - x, 0, x - c.bbox[2]), dy = Math.max(c.bbox[1] - y, 0, y - c.bbox[3]);
+    const d = Math.hypot(dx, dy);
+    if (!best || d < best.d) best = { c, d };
+  }
+  return best;
+}
+
+// ---------------- state ----------------
+let st = { line: null, corr: null, s: null, dir: 0, lastFix: null, alerted: {}, over: {} };
+
+function levelFor(p, dir) {
+  const appr = dir > 0 ? p.approach_fwd_kmh : p.approach_bwd_kmh;
+  const gap = Math.max(0, appr - p.safe_kmh);
+  return { gap, level: gap >= 25 ? 'red' : gap >= 10 ? 'amber' : 'green' };
+}
+const flip = t => t === 'left' ? 'right' : 'left';
+
+function speak(text) {
+  if (!voiceOn || !window.speechSynthesis) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text); u.rate = 1.0; u.lang = 'en-IN'; speechSynthesis.speak(u);
+}
+function beep() {
+  try { const a = new (window.AudioContext || window.webkitAudioContext)(), o = a.createOscillator(), g = a.createGain();
+    o.frequency.value = 880; o.connect(g); g.connect(a.destination); g.gain.value = .15; o.start(); o.stop(a.currentTime + .25); } catch (e) {}
+}
+
+// ---------------- the core: called for every position fix ----------------
+function onFix(lat, lon, speedMs, headingDeg, accuracy, t) {
+  // speed: from GPS when available, else from movement
+  let v = (speedMs != null && speedMs >= 0) ? speedMs : null;
+  if (v == null && st.lastFix) {
+    const dt = (t - st.lastFix.t) / 1000;
+    if (dt > 0.5) { const c0 = Object.values(corridors)[0];
+      const a = proj(c0, st.lastFix.lat, st.lastFix.lon), b = proj(c0, lat, lon); v = Math.hypot(b[0] - a[0], b[1] - a[1]) / dt; }
+  }
+  st.lastFix = { lat, lon, t };
+  const kmh = v != null ? v * 3.6 : null;
+  $('speed').textContent = kmh != null ? Math.round(kmh) : '--';
+  me.setLatLng([lat, lon]);
+  if (!me._map) { me.addTo(map); map.setView([lat, lon], 16); } else map.panTo([lat, lon], { animate:false });
+
+  const sn = snap(lat, lon);
+  const tol = SNAP_MAX_M + Math.min(accuracy || 0, 40) / 2;
+  let logRow = { time: new Date(t).toISOString(), lat: lat.toFixed(6), lon: lon.toFixed(6), kmh: kmh != null ? kmh.toFixed(1) : '',
+                 accuracy_m: accuracy != null ? Math.round(accuracy) : '', road: '', next_bend: '', next_bend_m: '', alert: '' };
+
+  if (!sn || sn.dist > tol) {
+    st.line = null;
+    const near = distToCorridor(lat, lon);
+    $('ndist').textContent = '--'; $('sign').textContent = '--'; $('sign').style.borderColor = '#555';
+    $('ninfo').textContent = 'Not on an analysed road';
+    $('status').innerHTML = `GPS accuracy ${accuracy ? Math.round(accuracy) + ' m' : 'n/a'}. Warnings start when you are on a BendWise road.` +
+      (near ? `<br>Nearest: <b>${near.c.label}</b>, ${(near.d / 1000).toFixed(1)} km away.` : '');
+    $('alert').style.display = 'none';
+    tripLog.push(logRow); return;
+  }
+
+  // direction of travel along the road
+  const sameLine = st.corr === sn.c && st.line === sn.line;
+  if (headingDeg != null && !isNaN(headingDeg) && v != null && v > 2) {
+    const hx = Math.sin(headingDeg * Math.PI / 180), hy = Math.cos(headingDeg * Math.PI / 180);
+    st.dir = (hx * sn.tx + hy * sn.ty) >= 0 ? 1 : -1;
+  } else if (sameLine && st.s != null && Math.abs(sn.s - st.s) > 3) {
+    st.dir = sn.s > st.s ? 1 : -1;
+  } else if (!sameLine) st.dir = 0;
+  st.corr = sn.c; st.line = sn.line; st.s = sn.s;
+  const L = sn.c.lines[sn.line];
+  logRow.road = L.name || '';
+
+  if (!st.dir) {
+    $('ninfo').textContent = 'On ' + (L.name || 'an analysed road') + '. Move to detect direction...';
+    $('status').innerHTML = `On <b>${L.name || 'analysed road'}</b> (${sn.c.label}).`;
+    tripLog.push(logRow); return;
+  }
+
+  // upcoming bends in the direction of travel
+  const cs = sn.c.curvesByLine[sn.line] || [];
+  const ahead = [];
+  for (const p of cs) {
+    const d = st.dir > 0 ? p.s0 - sn.s : sn.s - p.s1;
+    const inside = sn.s >= p.s0 - 2 && sn.s <= p.s1 + 2;
+    if (d > -2 || inside) ahead.push({ p, d: Math.max(0, d), inside, ...levelFor(p, st.dir), turn: st.dir > 0 ? p.turn : flip(p.turn) });
+  }
+  ahead.sort((a, b) => a.d - b.d);
+  const next = ahead[0];
+  if (next) {
+    $('ndist').textContent = next.inside ? 'in bend' : Math.round(next.d) + ' m';
+    $('sign').textContent = next.p.advisory_kmh; $('sign').style.borderColor = COL[next.level];
+    $('ninfo').innerHTML = `${next.turn} bend, radius ${Math.round(next.p.radius_m)} m<br>safe ${Math.round(next.p.safe_kmh)} km/h - <span style="color:${COL[next.level]}">${next.level}</span>`;
+    logRow.next_bend = next.p.id; logRow.next_bend_m = Math.round(next.d);
+  } else { $('ndist').textContent = 'none'; $('sign').textContent = '--'; $('ninfo').textContent = 'No more bends on this road'; }
+
+  // warnings: first red/amber bend within the alert distance
+  const alertDist = Math.max(ALERT_MIN_M, Math.min(ALERT_MAX_M, (v || 0) * ALERT_SECONDS));
+  let banner = null;
+  for (const a of ahead) {
+    if (a.d > alertDist) break;
+    if (a.level === 'green') continue;
+    const key = a.p.id + ':' + st.dir;
+    if (!st.alerted[key]) {
+      st.alerted[key] = Date.now();
+      const word = a.level === 'red' ? 'Sharp' : 'Caution,';
+      speak(`${word} ${a.turn} bend in ${Math.max(50, Math.round(a.d / 50) * 50)} metres. Slow to ${a.p.advisory_kmh}.`);
+      logRow.alert = `${a.level} ${a.p.id}`;
+    }
+    banner = { text: `${a.level === 'red' ? 'SHARP' : 'CAUTION'} ${a.turn.toUpperCase()} BEND - SLOW TO ${a.p.advisory_kmh}`, col: COL[a.level] };
+    if (kmh != null && kmh > a.p.advisory_kmh + OVERSPEED_KMH && a.d < 120) {
+      banner = { text: `SLOW DOWN - ${Math.round(kmh)} km/h, bend safe at ${a.p.advisory_kmh}`, col: COL.red };
+      if (!st.over[key]) { st.over[key] = 1; beep(); speak('Slow down.'); logRow.alert += ' overspeed'; }
+    }
+    break;
+  }
+  // forget alerts for bends we have left behind, so the next pass warns again
+  for (const k of Object.keys(st.alerted)) if (Date.now() - st.alerted[k] > 10 * 60 * 1000) { delete st.alerted[k]; delete st.over[k]; }
+
+  const al = $('alert');
+  if (banner) { al.textContent = banner.text; al.style.background = banner.col; al.style.display = 'block'; } else al.style.display = 'none';
+  $('status').innerHTML = `On <b>${L.name || 'analysed road'}</b> - ${sn.c.label}<br>GPS accuracy ${accuracy ? Math.round(accuracy) + ' m' : 'n/a'} - ${Math.round(sn.dist)} m from road centre`;
+  tripLog.push(logRow);
+}
+
+// ---------------- map ----------------
+const map = L.map('map', { zoomControl:false }).setView([10.05, 77.0], 15);
+const nextBase = BW.baseLayers(map, ['dark', 'satellite']);
+const me = L.circleMarker([0, 0], { radius:10, color:'#fff', weight:3, fillColor:'#2f7cf6', fillOpacity:1 });
+
+function drawCorridor(c) {
+  c.D.roads.forEach(r => L.polyline(r.map(p => [p[1], p[0]]), { color:'#8a93a6', weight:4, opacity:.6 }).addTo(map));
+  c.D.curves.features.forEach(f => { const p = f.properties; if (p.level === 'green') return;
+    L.polyline(f.geometry.coordinates.map(q => [q[1], q[0]]), { color:COL[p.level], weight:7 }).addTo(map); });
+}
+
+// ---------------- loading data ----------------
+function loadAll(cb) {
+  const items = BW.list().filter(c => !c.synthetic);
+  let left = items.length;
+  if (!left) { $('status').textContent = 'No corridors yet. Run python run.py first.'; return; }
+  items.forEach(it => {
+    const s = document.createElement('script'); s.src = 'data/' + it.name + '.js';
+    s.onload = () => { const D = window.BENDWISE_DATA[it.name]; if (D && D.roads_s) { prepare(it.name, D); drawCorridor(corridors[it.name]); }
+      if (--left === 0) cb(); };
+    s.onerror = () => { if (--left === 0) cb(); };
+    document.head.appendChild(s);
+  });
+}
+
+// ---------------- start / stop ----------------
+async function keepAwake() {
+  try { if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); } catch (e) {}
+}
+document.addEventListener('visibilitychange', () => { if (running && document.visibilityState === 'visible') keepAwake(); });
+
+function begin(mode) {
+  $('start').style.display = 'none'; running = true;
+  speak(mode === 'live' ? 'BendWise live warnings started.' : 'Replay started.');
+  keepAwake();
+}
+
+$('golive').onclick = () => {
+  if (!('geolocation' in navigator)) { alert('This browser has no GPS access.'); return; }
+  if (location.protocol === 'file:') {
+    alert('GPS needs the online version of this page (https). Open the GitHub Pages link on your phone. You can still try the replay here.');
+    return;
+  }
+  begin('live');
+  $('status').textContent = 'Waiting for GPS fix...';
+  watchId = navigator.geolocation.watchPosition(
+    pos => onFix(pos.coords.latitude, pos.coords.longitude, pos.coords.speed, pos.coords.heading, pos.coords.accuracy, pos.timestamp),
+    err => { $('status').innerHTML = '<b>GPS error:</b> ' + err.message + '. Allow location access for this site and try again.'; },
+    { enableHighAccuracy:true, maximumAge:1000, timeout:20000 });
+};
+
+// Replay: drives a route with simulated GPS (noise, 1 fix per second) through the same onFix() code
+function fillReplay() {
+  const cs = $('rcorr'), rs = $('rroute');
+  BW.list().map(it => corridors[it.name]).filter(Boolean).forEach(c => { const o = document.createElement('option'); o.value = c.name; o.textContent = c.label; cs.appendChild(o); });
+  const fillRoutes = () => { rs.innerHTML = ''; (corridors[cs.value]?.D.routes || []).forEach((r, i) => {
+    const o = document.createElement('option'); o.value = i; o.textContent = `${r.name} (${(r.length_m / 1000).toFixed(1)} km)`; rs.appendChild(o); }); };
+  cs.onchange = fillRoutes; fillRoutes();
+}
+$('goreplay').onclick = () => {
+  const c = corridors[$('rcorr').value]; if (!c) return;
+  const R = c.D.routes[+$('rroute').value || 0];
+  begin('replay');
+  const speedFor = s => { // a driver who slows for bends only when warned: 45 km/h cruise, advisory speed in warned bends
+    for (const p of (R.curves || [])) if (s >= p.s0 - 150 && s <= p.s1) return p.level === 'green' ? 40 : p.advisory_kmh;
+    return 45; };
+  let s = 0, t = Date.now(); const X = +(BW.param('x') || 4);  // 4x real time by default
+  const posAt = s => { const ch = R.chainage, co = R.coords; let i = 1; while (i < ch.length - 1 && ch[i] < s) i++;
+    const u = (s - ch[i - 1]) / ((ch[i] - ch[i - 1]) || 1); return [co[i - 1][1] + u * (co[i][1] - co[i - 1][1]), co[i - 1][0] + u * (co[i][0] - co[i - 1][0])]; };
+  const noise = () => (Math.random() - .5) * 0.00008;  // about +/- 4 m
+  replayTimer = setInterval(() => {
+    const kmh = speedFor(s); s += kmh / 3.6; t += 1000;
+    if (s >= R.length_m) { stop(); speak('Replay finished.'); return; }
+    const [la, lo] = posAt(s);
+    onFix(la + noise(), lo + noise(), kmh / 3.6, null, 5, t);
+  }, 1000 / X);
+};
+
+function stop() {
+  running = false;
+  if (watchId != null) navigator.geolocation.clearWatch(watchId), watchId = null;
+  if (replayTimer) clearInterval(replayTimer), replayTimer = null;
+  if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+  $('status').innerHTML += '<br><b>Stopped.</b> Reload the page to start again.';
+}
+$('stopbtn').onclick = stop;
+$('mute').onclick = e => { voiceOn = !voiceOn; e.target.textContent = voiceOn ? 'Voice: ON' : 'Voice: OFF'; if (!voiceOn) speechSynthesis.cancel(); };
+$('log').onclick = () => {
+  if (!tripLog.length) { alert('No trip data yet.'); return; }
+  const cols = Object.keys(tripLog[0]);
+  const csv = [cols.join(',')].concat(tripLog.map(r => cols.map(k => `"${String(r[k]).replace(/"/g, '""')}"`).join(','))).join('\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type:'text/csv' }));
+  a.download = 'bendwise_trip_' + new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-') + '.csv'; a.click();
+};
+
+loadAll(() => {
+  fillReplay();
+  const first = BW.list().map(it => corridors[it.name]).filter(Boolean)[0];
+  if (first) map.fitBounds(first.D.roads.flat().map(p => [p[1], p[0]]));
+});
+window.__bw = { onFix, corridors, st, tripLog };  // for testing
+</script>
+</body>
+</html>

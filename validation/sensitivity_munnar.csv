@@ -1,0 +1,10 @@
+corridor,variant,top20_kept,top20_kept_pct,red_bends
+munnar,baseline,20,100,25
+munnar,banking e = 0.05,16,80,37
+munnar,banking e = 0.10,17,85,17
+munnar,friction f = 0.12,15,75,43
+munnar,friction f = 0.18,17,85,17
+munnar,acceleration 0.4 m/s2,15,75,16
+munnar,acceleration 0.8 m/s2,17,85,31
+munnar,road speeds -10%,10,50,6
+munnar,road speeds +10%,12,60,57

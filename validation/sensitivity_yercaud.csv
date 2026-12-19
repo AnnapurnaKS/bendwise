@@ -1,0 +1,10 @@
+corridor,variant,top20_kept,top20_kept_pct,red_bends
+yercaud,baseline,20,100,5
+yercaud,banking e = 0.05,19,95,5
+yercaud,banking e = 0.10,19,95,4
+yercaud,friction f = 0.12,19,95,7
+yercaud,friction f = 0.18,19,95,4
+yercaud,acceleration 0.4 m/s2,18,90,4
+yercaud,acceleration 0.8 m/s2,19,95,5
+yercaud,road speeds -10%,17,85,1
+yercaud,road speeds +10%,19,95,11

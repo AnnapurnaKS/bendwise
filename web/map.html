@@ -64,7 +64,8 @@
   <div id="listhead">Fix first: ranked by speed gap</div>
   <div id="list"></div>
   <div id="foot">
-    <a class="btn primary" id="drivelink" href="drive.html">Drive mode</a>
+    <a class="btn primary" id="drivelink" href="drive.html">Drive demo</a>
+    <a class="btn" id="replink" href="report.html">Report</a>
     <button class="btn" id="sat">Satellite view</button>
   </div>
 </div>
@@ -75,6 +76,7 @@ BW.loadCorridor(init);
 function init(D, corridorName) {
 BW.corridorPicker(document.getElementById('corr'), corridorName);
 document.getElementById('drivelink').href = 'drive.html?c=' + corridorName;
+document.getElementById('replink').href = 'report.html?c=' + corridorName;
 const meta = BW.list().find(c => c.name === corridorName);
 if (meta && meta.validated) { const v = meta.validated, el = document.getElementById('valid');
   el.textContent = `Satellite check: ${v.yes} of top ${v.checked} confirmed, ${v.partly} partly, ${v.no} map errors`; el.style.display = 'block'; }
@@ -106,7 +108,7 @@ function popup(p) {
     <tr><td>Safe speed</td><td>${Math.round(p.safe_kmh)} km/h (sign: ${p.advisory_kmh})</td></tr>
     <tr><td>Likely approach</td><td>${Math.round(p.approach_kmh)} km/h</td></tr>
     <tr><td>Speed gap</td><td><b>${Math.round(p.gap_kmh)} km/h</b></td></tr>
-    <tr><td>Straight before</td><td>${Math.round(p.tangent_m)} m</td></tr>
+    <tr><td>Comes after</td><td>${p.comes_after || Math.round(p.tangent_m) + ' m straight'}</td></tr>
     <tr><td>Lighting</td><td>${p.unlit ? 'not marked as lit' : 'lit'}</td></tr>
   </table>
   <div class="fix"><b>Suggested fix:</b> ${p.treatment}</div>

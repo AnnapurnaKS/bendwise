@@ -20,10 +20,19 @@ pip install -r requirements.txt
 python run.py --all              (all built-in corridors, Kerala + Tamil Nadu)
 ```
 
-Then double-click **`web/index.html`**. It links the two views:
+Then double-click **`web/index.html`**. It links every view:
 
-- **Agency map** (`map.html`): the ranked "fix first" list and curve map (street and satellite)
-- **Drive mode** (`drive.html`): a car drives a chosen road with and without BendWise voice alerts
+| Page | Who it is for | What it does |
+|---|---|---|
+| `index.html` | everyone | How BendWise works, one card per corridor |
+| `map.html` | road agencies | Ranked "fix first" list and curve map (street and satellite) |
+| `report.html` | road agencies | Printable fix-first report (print or save as PDF) |
+| `live.html` | drivers | **Live GPS warnings on a phone**, or a replayed trip for testing |
+| `drive.html` | demo | Simulated drive with and without BendWise warnings |
+| `validate.html` | reviewers | Satellite photo of each top bend with the measured circle drawn on it |
+
+Online version (needed for phone GPS): **https://annapurnaks.github.io/bendwise/**
+(GitHub Pages, published from the main branch; the top-level `index.html` opens `web/index.html`).
 
 Built-in corridors (all hill terrain):
 
@@ -63,9 +72,11 @@ Any place in the world with roads in OpenStreetMap works with `--corridor custom
    form a curve. Kinks under 15 degrees or shorter than 20 m are ignored.
 3. **Safe speed:** from the standard curve design relation used in IRC geometric design,
    `v = sqrt(127 * R * (e + f))` (v in km/h, R in m), with superelevation e = 0.07 and side friction f = 0.15.
-4. **Approach speed:** a driver leaves the previous curve at its safe speed and speeds up along the straight
-   (0.6 m/s^2) until reaching the usual speed for that road class. So a long straight before a sharp curve
-   means a high approach speed. This is the "surprise" that makes a curve deadly. Both travel directions are checked.
+4. **Approach speed:** speed is carried from bend to bend. A driver leaves each bend at the lower of its safe speed
+   and the speed they actually had, then speeds up along the straight (0.6 m/s^2) until reaching the usual speed
+   for that road class. A long straight, or a gentle bend, before a sharp one means a high arrival speed: the
+   "surprise" that makes a bend deadly. Both travel directions are checked. Each bend records what it comes after
+   (a straight, or a bend taken at a given speed).
 5. **Risk:** speed gap = approach speed - safe speed. Red: 25 km/h or more. Amber: 10-25. Green: under 10.
    Roads not tagged as lit get 15% extra weight. Curves are ranked by this score.
 6. **Fix:** red curves get an advisory speed sign + chevrons + delineators (+ rumble strips after straights
@@ -82,13 +93,32 @@ Any place in the world with roads in OpenStreetMap works with `--corridor custom
 | Usual road speed, hill terrain | trunk 60, primary 55, secondary 50, tertiary 40 km/h | Used for ghat corridors (`--terrain hill`) |
 | Posted limit (OSM `maxspeed`) | can only lower the usual speed | A wrong or high tag never inflates risk |
 
+## BendWise Live (phone)
+
+Open `live.html` on a phone (online version) and tap **Start live warnings**. Every GPS fix is snapped to the
+nearest analysed road (within 40 m). The direction of travel comes from the GPS heading or from movement along
+the road, so each bend is judged in the direction you are driving. About 15 seconds (200-400 m) before a red or
+amber bend it speaks a warning, and if you are still more than 5 km/h over the sign speed 120 m before the bend it
+beeps and says "Slow down". The screen stays on while it runs. **Download trip log** saves every GPS fix with the
+next bend and any warning, as a CSV for analysing a pilot drive.
+
+**Replay** drives a chosen road with simulated GPS (with +/- 4 m noise) through exactly the same code, for testing
+without a car. In tests on all four corridors, every replayed fix snapped to the correct road, and forward and
+reverse trips gave different warnings, as they should.
+
 ## Validation
 
 - `tests/test_curves.py` builds synthetic roads with known radii (25, 60, 80, 150 m) and checks that
   BendWise measures them within 15-25% and ignores gentle bends.
 - Satellite check of the top 10 red curves on the Munnar corridor (Google satellite imagery, checked by eye):
   **8 confirmed as sharp bends, 2 real bends but gentler than measured, 0 map errors.**
-  Results: `validation/satellite_check_munnar.csv`.
+  Results: `validation/satellite_check_munnar.csv`. Check more with `validate.html`, which draws the measured
+  circle on the satellite photo; save its CSV into `validation/` and rerun `run.py`.
+- Robustness (`python -m tests.sensitivity`): each design value is moved up and down (banking 0.05-0.10,
+  friction 0.12-0.18, acceleration 0.4-0.8 m/s^2, road speeds +/-10%) and we count how many of the top-20 bends
+  stay in the top 20. Physics values keep 80-100% of the list on every corridor. The number of red bends, and in
+  Munnar the ranking too, is most sensitive to the assumed road speeds, which is what a pilot should measure.
+  Results: `validation/sensitivity_<corridor>.csv`.
 
 ## Limitations
 
@@ -96,6 +126,8 @@ Any place in the world with roads in OpenStreetMap works with `--corridor custom
   Top curves should be checked on satellite imagery.
 - Safe speed uses standard design values, not values measured on site. Wet or worn roads are less safe than shown.
 - BendWise flags high-risk geometry for human review. It does not predict individual crashes.
+- Bends near the edge of a downloaded area assume road speed on the unknown approach (shown as "from the edge
+  of the mapped area"); download a larger area to remove this.
 - Drive mode uses an illustrative driver model, not measured behaviour. Without alerts, the driver notices a blind bend
   40 m ahead, reacts after 1.5 s and brakes at 3 m/s^2. With alerts, the driver is warned 300 m ahead and slows
   gently to the advisory speed. Real speed reductions need an on-road pilot with GPS traces.

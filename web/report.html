@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BendWise - Fix-first report</title>
+<script src="corridors.js"></script>
+<script src="common.js"></script>
+<style>
+  :root { --red:#d7263d; --amber:#f39c12; --green:#2e9e5b; --ink:#1d2330; --muted:#6b7385; --line:#e4e7ee; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:"Segoe UI", system-ui, sans-serif; color:var(--ink); background:#eef0f4; font-size:13px; }
+  .tools { max-width:900px; margin:16px auto 0; display:flex; gap:8px; align-items:center; }
+  .tools select, .tools button, .tools a { font-family:inherit; font-size:13px; padding:8px 12px; border-radius:8px; border:1px solid var(--line); background:#fff; color:var(--ink); text-decoration:none; }
+  .tools button { background:var(--ink); color:#fff; border-color:var(--ink); font-weight:600; cursor:pointer; }
+  .page { max-width:900px; margin:12px auto 40px; background:#fff; padding:40px 44px; box-shadow:0 1px 6px rgba(0,0,0,.08); }
+  .brand { font-weight:700; font-size:15px; } .brand span { color:var(--red); }
+  h1 { font-size:26px; margin:6px 0 4px; letter-spacing:-.4px; }
+  .meta { color:var(--muted); margin-bottom:22px; }
+  .lead { font-size:14.5px; line-height:1.55; margin:0 0 20px; }
+  .kpis { display:grid; grid-template-columns:repeat(4, 1fr); gap:10px; margin-bottom:20px; }
+  .kpi { border:1px solid var(--line); border-radius:10px; padding:10px 12px; }
+  .kpi b { display:block; font-size:22px; } .kpi span { color:var(--muted); font-size:12px; }
+  h2 { font-size:15px; margin:26px 0 8px; padding-bottom:5px; border-bottom:2px solid var(--ink); }
+  table { width:100%; border-collapse:collapse; font-size:11.5px; }
+  th { text-align:left; font-weight:600; color:var(--muted); border-bottom:1px solid var(--line); padding:5px 6px; white-space:nowrap; }
+  td { border-bottom:1px solid #f0f2f6; padding:6px; vertical-align:top; }
+  td.n { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .lv { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:5px; }
+  .ok { color:#1f6b3f; font-weight:600; }
+  ul { margin:6px 0; padding-left:18px; line-height:1.6; }
+  .two { display:grid; grid-template-columns:1.1fr 1fr; gap:22px; align-items:start; }
+  svg { width:100%; height:auto; border:1px solid var(--line); border-radius:10px; background:#fafbfc; }
+  .small { font-size:11.5px; color:var(--muted); line-height:1.5; }
+  a { color:#2459c4; }
+  @media print {
+    body { background:#fff; } .tools { display:none; }
+    .page { box-shadow:none; margin:0; padding:0; max-width:none; }
+    @page { size:A4; margin:14mm; }
+    tr { page-break-inside:avoid; } h2 { page-break-after:avoid; }
+  }
+</style>
+</head>
+<body>
+<div class="tools">
+  <select id="corr"></select>
+  <button onclick="window.print()">Print / save as PDF</button>
+  <a href="index.html">Home</a>
+</div>
+<div class="page" id="page"></div>
+<script>
+BW.loadCorridor((D, cname) => {
+  BW.corridorPicker(document.getElementById('corr'), cname);
+  const meta = BW.list().find(c => c.name === cname) || {};
+  const F = D.curves.features.map(f => f.properties);
+  const top = F.slice(0, 20);
+  const COL = { red:'#d7263d', amber:'#f39c12', green:'#2e9e5b' };
+  const today = new Date().toLocaleDateString('en-IN', { day:'numeric', month:'long', year:'numeric' });
+  const red = F.filter(p => p.level === 'red'), amber = F.filter(p => p.level === 'amber');
+  const rumble = red.filter(p => p.tangent_m > 300).length;
+  const afterBend = red.filter(p => (p.comes_after || '').includes('after a bend')).length;
+  const v = meta.validated;
+
+  // overview sketch: roads in grey, top-20 bends numbered
+  const all = D.roads.flat();
+  const lons = all.map(p => p[0]), lats = all.map(p => p[1]);
+  const x0 = Math.min(...lons), x1 = Math.max(...lons), y0 = Math.min(...lats), y1 = Math.max(...lats);
+  const kx = Math.cos(D.center[0] * Math.PI / 180), W = 400, H = Math.max(220, Math.min(420, W * (y1 - y0) / ((x1 - x0) * kx || 1)));
+  const sx = W / ((x1 - x0) * kx || 1), sy = H / ((y1 - y0) || 1), s = Math.min(sx, sy) * 0.92;
+  const ox = (W - (x1 - x0) * kx * s) / 2, oy = (H - (y1 - y0) * s) / 2;
+  const P = (lon, lat) => [(ox + (lon - x0) * kx * s).toFixed(1), (H - oy - (lat - y0) * s).toFixed(1)];
+  const roads = D.roads.map(r => `<polyline fill="none" stroke="#a7aebb" stroke-width="1.4" points="${r.map(p => P(p[0], p[1]).join(',')).join(' ')}"/>`).join('');
+  const dots = top.slice().reverse().map(p => { const [x, y] = P(p.lon, p.lat);
+    return `<circle cx="${x}" cy="${y}" r="7.5" fill="${COL[p.level]}" stroke="#fff" stroke-width="1.5"/>
+            <text x="${x}" y="${+y + 3.5}" font-size="9" font-weight="700" text-anchor="middle" fill="#fff">${p.rank}</text>`; }).join('');
+  const svg = `<svg viewBox="0 0 ${W} ${H}">${roads}${dots}</svg>`;
+
+  document.getElementById('page').innerHTML = `
+    <div class="brand">Bend<span>Wise</span></div>
+    <h1>Fix-first report: ${D.label}</h1>
+    <div class="meta">Generated ${today} from OpenStreetMap road geometry &middot; ${meta.terrain || D.terrain || ''} terrain assumptions</div>
+    <p class="lead">BendWise measured <b>${F.length} bends</b> on <b>${D.road_km} km</b> of road and found <b>${red.length} bends</b>
+      where drivers are likely to arrive 25 km/h or more above the safe speed, usually after a straight.
+      Treating these first gives the largest safety benefit for the signage budget.</p>
+    <div class="kpis">
+      <div class="kpi"><b>${D.road_km} km</b><span>road analysed</span></div>
+      <div class="kpi"><b>${F.length}</b><span>bends measured</span></div>
+      <div class="kpi"><b style="color:${COL.red}">${red.length}</b><span>red: treat first</span></div>
+      <div class="kpi"><b style="color:#b9770e">${amber.length}</b><span>amber: treat next</span></div>
+    </div>
+    <div class="two">
+      <div>
+        <h2 style="margin-top:0">Recommended work</h2>
+        <ul>
+          <li><b>${red.length}</b> red bends: advisory speed sign, chevron boards and reflective delineators.</li>
+          <li><b>${rumble}</b> of these come after a free run of more than 300 m: add transverse rumble strips on the approach.</li>
+          <li><b>${afterBend}</b> come shortly after a gentler bend, where the road suddenly tightens: mark the change with chevrons visible from the earlier bend.</li>
+          <li><b>${amber.length}</b> amber bends: curve warning sign and delineators.</li>
+          <li>Roads not marked as lit (all of them here unless shown otherwise): use retro-reflective signs and delineators for night visibility.</li>
+        </ul>
+        ${v ? `<h2>Check of the measurements</h2><p class="ok">Satellite check of the top ${v.checked} bends: ${v.yes} confirmed, ${v.partly} real but measured
+          a little off, ${v.no} map errors.</p>` : ''}
+      </div>
+      <div>${svg}<div class="small" style="margin-top:4px">Top 20 bends by rank. Grey: roads analysed.</div></div>
+    </div>
+    <h2>Top 20 bends to treat first</h2>
+    <table>
+      <tr><th>#</th><th>ID</th><th>Road</th><th>Bend</th><th class="n">Safe / sign</th><th class="n">Likely arrival</th>
+          <th class="n">Gap</th><th>Comes after</th><th>Suggested treatment</th><th>Location</th></tr>
+      ${top.map(p => `<tr>
+        <td>${p.rank}</td><td><span class="lv" style="background:${COL[p.level]}"></span>${p.id}</td><td>${p.road}</td>
+        <td>${p.turn}, R ${Math.round(p.radius_m)} m, ${Math.round(p.deflection_deg)}&deg;</td>
+        <td class="n">${Math.round(p.safe_kmh)} / ${p.advisory_kmh} km/h</td><td class="n">${Math.round(p.approach_kmh)} km/h</td>
+        <td class="n"><b>+${Math.round(p.gap_kmh)}</b></td><td>${p.comes_after}</td>
+        <td>${p.treatment.replace('; prioritise retro-reflective items (unlit road)', '')}</td>
+        <td><a href="https://www.google.com/maps/@${p.lat},${p.lon},19z/data=!3m1!1e3">${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}</a></td></tr>`).join('')}
+    </table>
+    <h2>How the bends were assessed</h2>
+    <ul class="small">
+      <li>Each road was resampled every 10 m and a circle fitted through points 30 m apart, giving each bend's radius R.</li>
+      <li>Safe speed v = &radic;(127 &middot; R &middot; (e + f)) with banking e = ${D.assumptions.e} and side friction f = ${D.assumptions.f}; the sign speed is rounded down to 5 km/h.</li>
+      <li>Likely arrival speed: drivers leave the previous bend at its safe speed and speed up at ${D.assumptions.accel} m/s&sup2; along the straight, up to the usual speed for the road class. Both directions are checked.</li>
+      <li>Red: arrival speed exceeds safe speed by ${D.assumptions.red_gap} km/h or more. Amber: ${D.assumptions.amber_gap} to ${D.assumptions.red_gap} km/h.</li>
+      <li>Limits: map geometry can be simplified, so confirm each bend on site before work. Design values are assumed, not measured.
+          The ranking was stable when these values were varied; the exact number of red bends depends on local operating speeds.</li>
+    </ul>
+    <p class="small">Map data &copy; OpenStreetMap contributors (ODbL). Produced with BendWise.</p>`;
+});
+</script>
+</body>
+</html>

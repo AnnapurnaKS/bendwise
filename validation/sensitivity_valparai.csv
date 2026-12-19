@@ -1,0 +1,10 @@
+corridor,variant,top20_kept,top20_kept_pct,red_bends
+valparai,baseline,20,100,10
+valparai,banking e = 0.05,20,100,10
+valparai,banking e = 0.10,19,95,10
+valparai,friction f = 0.12,18,90,10
+valparai,friction f = 0.18,19,95,10
+valparai,acceleration 0.4 m/s2,16,80,9
+valparai,acceleration 0.8 m/s2,20,100,11
+valparai,road speeds -10%,19,95,9
+valparai,road speeds +10%,17,85,12

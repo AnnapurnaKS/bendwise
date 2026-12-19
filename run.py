@@ -54,6 +54,11 @@ def load_roads(name, cfg, refresh):
         return json.load(f)
 
 
+def road_label(p):
+    """Name, else reference number, else 'Unnamed <class> road' (never an internal OSM id)."""
+    return p.get("name") or p.get("ref") or f"Unnamed {p.get('highway') or 'local'} road"
+
+
 def analyse(roads, terrain="plain"):
     lon0, lat0 = roads["center"]
     origin = (lon0, lat0)
@@ -72,7 +77,16 @@ def analyse(roads, terrain="plain"):
         R.score_curves(cs, p.get("highway"), p.get("maxspeed"), p.get("lit"), terrain)
         ll = C.to_lonlat(pts, origin)
         for c in cs:
-            c["road"] = p.get("name") or p.get("ref") or p.get("road")
+            c["line"] = len(lines)
+            # Centre of the fitted circle at the apex (for the satellite check overlay)
+            a = c["apex"]
+            t = pts[min(a + 1, len(pts) - 1)] - pts[max(a - 1, 0)]
+            t = t / (np.hypot(*t) or 1.0)
+            side = 1.0 if c["turn"] == "left" else -1.0
+            centre = pts[a] + side * c["radius_m"] * np.array([-t[1], t[0]])
+            cl = C.to_lonlat(centre[None, :], origin)[0]
+            c["clon"], c["clat"] = float(cl[0]), float(cl[1])
+            c["road"] = road_label(p)
             c["highway"] = p.get("highway")
             c["coords"] = [[round(a, 6), round(b, 6)] for a, b in ll[c["i0"]:c["i1"] + 1]]
             c["lon"], c["lat"] = float(ll[c["apex"]][0]), float(ll[c["apex"]][1])
@@ -100,7 +114,7 @@ def _route_from_line(L, terrain):
     for c in rc:
         c["level"] = "red" if c["gap_kmh"] >= R.RED_GAP_KMH else "amber" if c["gap_kmh"] >= R.AMBER_GAP_KMH else "green"
     p = L["props"]
-    return {"name": p.get("name") or p.get("ref") or p.get("road"),
+    return {"name": road_label(p),
             "road_kmh": R.road_speed_kmh(p.get("highway"), p.get("maxspeed"), terrain),
             "coords": route, "chainage": chain, "curves": rc, "length_m": round(L["length"]),
             "red": sum(c["level"] == "red" for c in rc), "amber": sum(c["level"] == "amber" for c in rc)}
@@ -113,8 +127,7 @@ def drive_routes(lines, terrain="plain", n=6):
     rank = {"motorway": 5, "trunk": 4, "primary": 3, "secondary": 2, "tertiary": 1}
     main = max(lines, key=lambda L: (rank.get(L["props"].get("highway"), 0), L["length"]))
     routes = [_route_from_line(L, terrain) for L in lines if L["length"] >= 2000 or L is main]
-    main_r = next(r for r in routes if r["length_m"] == round(main["length"]) and r["name"] == (
-        main["props"].get("name") or main["props"].get("ref") or main["props"].get("road")))
+    main_r = next(r for r in routes if r["length_m"] == round(main["length"]) and r["name"] == road_label(main["props"]))
     others = sorted((r for r in routes if r is not main_r), key=lambda r: -(3 * r["red"] + r["amber"]))
     return [main_r] + others[:n - 1]
 
@@ -124,7 +137,7 @@ def write_outputs(name, label, curves, lines, origin, terrain="plain"):
     os.makedirs(out, exist_ok=True)
 
     cols = ["rank", "id", "level", "road", "radius_m", "safe_kmh", "advisory_kmh", "approach_kmh",
-            "gap_kmh", "tangent_m", "deflection_deg", "turn", "unlit", "score", "treatment", "lat", "lon",
+            "gap_kmh", "comes_after", "runup_m", "deflection_deg", "turn", "unlit", "score", "treatment", "lat", "lon",
             "satellite_link", "satellite_check"]
     # Keep satellite checks done earlier (validation/satellite_check_<name>.csv), matched by location
     checks = {}
@@ -140,18 +153,21 @@ def write_outputs(name, label, curves, lines, origin, terrain="plain"):
         for c in curves:
             link = f"https://www.google.com/maps/@{c['lat']:.6f},{c['lon']:.6f},19z/data=!3m1!1e3"
             w.writerow([c["rank"], c["id"], c["level"], c["road"], round(c["radius_m"]), round(c["safe_kmh"]),
-                        c["advisory_kmh"], round(c["approach_kmh"]), round(c["gap_kmh"]), round(c["tangent_m"]),
+                        c["advisory_kmh"], round(c["approach_kmh"]), round(c["gap_kmh"]), c["comes_after"], round(c["tangent_m"]),
                         round(c["deflection_deg"]), c["turn"], c["unlit"], c["score"], c["treatment"],
                         round(c["lat"], 6), round(c["lon"], 6), link,
                         checks.get((round(c["lat"], 4), round(c["lon"], 4)), "")])
 
-    keep = ["id", "rank", "level", "road", "highway", "turn", "unlit", "treatment", "advisory_kmh"]
-    rnd = ["radius_m", "safe_kmh", "approach_kmh", "gap_kmh", "tangent_m", "deflection_deg", "length_m", "score"]
+    keep = ["id", "rank", "level", "road", "highway", "turn", "unlit", "treatment", "advisory_kmh", "line", "comes_after"]
+    rnd = ["radius_m", "safe_kmh", "approach_kmh", "gap_kmh", "tangent_m", "deflection_deg", "length_m", "score",
+           "s0", "s1", "approach_fwd_kmh", "approach_bwd_kmh"]
     feats = []
     for c in curves:
         props = {k: c[k] for k in keep}
         props.update({k: round(float(c[k]), 1) for k in rnd})
         props["lat"], props["lon"] = round(c["lat"], 6), round(c["lon"], 6)
+        props["clat"], props["clon"] = round(c["clat"], 6), round(c["clon"], 6)
+        props["check"] = checks.get((round(c["lat"], 4), round(c["lon"], 4)), "")
         feats.append({"type": "Feature", "properties": props,
                       "geometry": {"type": "LineString", "coordinates": c["coords"]}})
     gj = {"type": "FeatureCollection", "features": feats}
@@ -159,6 +175,8 @@ def write_outputs(name, label, curves, lines, origin, terrain="plain"):
         json.dump(gj, f)
 
     roads = [[[round(float(a), 5), round(float(b), 5)] for a, b in L["ll"][::3]] for L in lines]
+    roads_s = [[round(float(x), 1) for x in L["s"][::3]] for L in lines]
+    roads_name = [road_label(L["props"]) for L in lines]
     counts = {lv: sum(1 for c in curves if c["level"] == lv) for lv in ("red", "amber", "green")}
     data = {
         "corridor": name, "label": label, "center": [origin[1], origin[0]],
@@ -166,7 +184,7 @@ def write_outputs(name, label, curves, lines, origin, terrain="plain"):
         "road_km": round(sum(L["length"] for L in lines) / 1000, 1),
         "assumptions": {"e": R.SUPERELEVATION_E, "f": R.SIDE_FRICTION_F, "accel": R.ACCEL_MS2,
                         "red_gap": R.RED_GAP_KMH, "amber_gap": R.AMBER_GAP_KMH},
-        "terrain": terrain, "curves": gj, "roads": roads, "routes": drive_routes(lines, terrain),
+        "terrain": terrain, "curves": gj, "roads": roads, "roads_s": roads_s, "roads_name": roads_name, "routes": drive_routes(lines, terrain),
     }
     os.makedirs(os.path.join(ROOT, "web", "data"), exist_ok=True)
     with open(os.path.join(ROOT, "web", "data", f"{name}.js"), "w", encoding="utf-8") as f:
