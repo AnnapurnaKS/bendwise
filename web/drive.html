@@ -49,6 +49,7 @@
   <div class="sep"></div>
   <button id="alerts" class="on">Alerts: ON</button>
   <button id="voice" class="on">Voice: ON</button>
+  <select id="voicesel" title="Voice" style="max-width:190px"></select>
   <div class="sep"></div>
   <button data-x="1">1x</button><button data-x="5">5x</button><button data-x="15">15x</button>
   <div class="sep"></div>
@@ -133,11 +134,7 @@ function reset() {
   updateMode(); drawChart(); hud();
 }
 
-function speak(text) {
-  if (!voiceOn || !window.speechSynthesis) return;
-  speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text); u.rate = 1.05; speechSynthesis.speak(u);
-}
+function speak(text) { BWVoice.say(text); }
 
 function step(dt) {
   st.t += dt;
@@ -256,15 +253,16 @@ function loop(ts) {
 
 document.getElementById('play').onclick = e => { playing = !playing; e.target.textContent = playing ? 'Pause' : 'Play';
   if (playing && st.s >= total) reset(); };
-document.getElementById('restart').onclick = () => { reset(); car.setLatLng(posAt(0)); map.setView(posAt(0), 16); };
+document.getElementById('restart').onclick = () => { BWVoice.stop(); reset(); car.setLatLng(posAt(0)); map.setView(posAt(0), 16); };
 document.getElementById('alerts').onclick = e => { alertsOn = !alertsOn; e.target.textContent = alertsOn ? 'Alerts: ON' : 'Alerts: OFF';
   e.target.className = alertsOn ? 'on' : 'offm'; reset(); car.setLatLng(posAt(0)); map.setView(posAt(0), 16); };
 document.getElementById('voice').onclick = e => { voiceOn = !voiceOn; e.target.textContent = voiceOn ? 'Voice: ON' : 'Voice: OFF';
-  e.target.className = voiceOn ? 'on' : ''; if (!voiceOn && window.speechSynthesis) speechSynthesis.cancel(); };
+  e.target.className = voiceOn ? 'on' : ''; BWVoice.setOn(voiceOn); };
 document.querySelectorAll('[data-x]').forEach(b => b.onclick = () => { mult = +b.dataset.x;
   document.querySelectorAll('[data-x]').forEach(x => x.classList.toggle('on', x === b)); });
 document.querySelector('[data-x="5"]').classList.add('on');
 window.addEventListener('resize', drawChart);
+BWVoice.picker(document.getElementById('voicesel'));
 reset();
 requestAnimationFrame(loop);
 }

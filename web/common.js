@@ -61,3 +61,55 @@ window.BW = (function () {
 
   return { param, loadCorridor, corridorPicker, baseLayers, list };
 })();
+
+// Spoken warnings. Messages play one after another (never on top of each other), and the chosen voice is remembered.
+window.BWVoice = (function () {
+  const synth = window.speechSynthesis;
+  let voice = null, on = true;
+  const KEY = 'bw_voice';
+  const english = () => (synth ? synth.getVoices() : []).filter(v => /^en/i.test(v.lang));
+
+  function load() {
+    let saved = null;
+    try { saved = localStorage.getItem(KEY); } catch (e) {}
+    const vs = english();
+    voice = vs.find(v => v.name === saved) || vs.find(v => /en[-_]IN/i.test(v.lang)) || null;
+  }
+  if (synth) { load(); synth.addEventListener && synth.addEventListener('voiceschanged', load); }
+
+  // say(text, {urgent}): normal messages queue behind what is playing (the browser plays them in order);
+  // urgent ones are skipped if something is already playing (the banner still shows), so nothing overlaps.
+  function say(text, opts) {
+    opts = opts || {};
+    if (!on || !synth) return false;
+    if (opts.urgent && (synth.speaking || synth.pending)) return false;
+    const u = new SpeechSynthesisUtterance(text);
+    if (voice) { u.voice = voice; u.lang = voice.lang; } else u.lang = 'en-IN';
+    u.rate = 1.0;
+    synth.speak(u);
+    return true;
+  }
+  function busy() { return !!(synth && (synth.speaking || synth.pending)); }
+  function setOn(v) { on = v; if (!v && synth) synth.cancel(); }
+  function stop() { if (synth) synth.cancel(); }
+
+  // Fill a <select> with the English voices on this device.
+  function picker(sel) {
+    const fill = () => {
+      const vs = english();
+      sel.innerHTML = '';
+      const d = document.createElement('option'); d.value = ''; d.textContent = 'Default voice'; sel.appendChild(d);
+      vs.forEach(v => { const o = document.createElement('option'); o.value = v.name;
+        o.textContent = `${v.name} (${v.lang})`; sel.appendChild(o); });
+      sel.value = voice ? voice.name : '';
+    };
+    fill();
+    if (synth && synth.addEventListener) synth.addEventListener('voiceschanged', fill);
+    sel.onchange = () => {
+      voice = english().find(v => v.name === sel.value) || null;
+      try { localStorage.setItem(KEY, sel.value); } catch (e) {}
+      stop(); say('Sharp left bend in 200 metres. Slow to 25.');
+    };
+  }
+  return { say, busy, setOn, stop, picker };
+})();
