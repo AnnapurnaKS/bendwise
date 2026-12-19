@@ -80,7 +80,7 @@ BW.loadCorridor((D, cname) => {
     <h1>Fix-first report: ${D.label}</h1>
     <div class="meta">Generated ${today} from OpenStreetMap road geometry &middot; ${meta.terrain || D.terrain || ''} terrain assumptions</div>
     <p class="lead">BendWise measured <b>${F.length} bends</b> on <b>${D.road_km} km</b> of road and found <b>${red.length} bends</b>
-      where drivers are likely to arrive 25 km/h or more above the safe speed, usually after a straight.
+      where drivers are likely to arrive 25 km/h or more above the safe speed, ${afterBend} of them shortly after a gentler bend where the road suddenly tightens.
       Treating these first gives the largest safety benefit for the signage budget.</p>
     <div class="kpis">
       <div class="kpi"><b>${D.road_km} km</b><span>road analysed</span></div>
@@ -119,7 +119,7 @@ BW.loadCorridor((D, cname) => {
     <ul class="small">
       <li>Each road was resampled every 10 m and a circle fitted through points 30 m apart, giving each bend's radius R.</li>
       <li>Safe speed v = &radic;(127 &middot; R &middot; (e + f)) with banking e = ${D.assumptions.e} and side friction f = ${D.assumptions.f}; the sign speed is rounded down to 5 km/h.</li>
-      <li>Likely arrival speed: drivers leave the previous bend at its safe speed and speed up at ${D.assumptions.accel} m/s&sup2; along the straight, up to the usual speed for the road class. Both directions are checked.</li>
+      <li>Likely arrival speed: speed is carried bend to bend. Drivers leave each bend at the lower of its safe speed and the speed they had, then speed up at ${D.assumptions.accel} m/s&sup2; along the straight, up to the usual speed for the road class. Both directions are checked.</li>
       <li>Red: arrival speed exceeds safe speed by ${D.assumptions.red_gap} km/h or more. Amber: ${D.assumptions.amber_gap} to ${D.assumptions.red_gap} km/h.</li>
       <li>Limits: map geometry can be simplified, so confirm each bend on site before work. Design values are assumed, not measured.
           The ranking was stable when these values were varied; the exact number of red bends depends on local operating speeds.</li>

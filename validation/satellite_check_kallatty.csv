@@ -1,0 +1,21 @@
+id,road,radius_m,deflection_deg,lat,lon,satellite_check,detail
+C001,Thalaikundha - Kallatty - Theppakadu Road,15,173,11.476243,76.683295,yes,fits
+C002,Thalaikundha - Kallatty - Theppakadu Road,15,183,11.487932,76.685061,yes,fits
+C003,Thalaikundha - Kallatty - Theppakadu Road,15,195,11.493322,76.690075,no,no_bend
+C004,Thalaikundha - Kallatty - Theppakadu Road,15,176,11.47881,76.686088,yes,fits
+C005,Thalaikundha - Kallatty - Theppakadu Road,15,169,11.491206,76.68641,yes,fits
+C006,Thalaikundha - Kallatty - Theppakadu Road,15,166,11.47272,76.683081,yes,fits
+C007,Thalaikundha - Kallatty - Theppakadu Road,15,164,11.489864,76.685629,yes,fits
+C008,Thalaikundha - Kallatty - Theppakadu Road,15,173,11.490796,76.68663,yes,fits
+C009,Thalaikundha - Kallatty - Theppakadu Road,16,150,11.455457,76.681655,yes,fits
+C010,Thalaikundha - Kallatty - Theppakadu Road,16,170,11.489841,76.684958,yes,fits
+C011,Thalaikundha - Kallatty - Theppakadu Road,16,187,11.496815,76.690718,yes,fits
+C012,Thalaikundha - Kallatty - Theppakadu Road,16,152,11.491781,76.684394,yes,fits
+C013,Thalaikundha - Kallatty - Theppakadu Road,17,153,11.453327,76.677501,yes,fits
+C014,Thalaikundha - Kallatty - Theppakadu Road,15,197,11.479349,76.685324,yes,fits
+C015,Thalaikundha - Kallatty - Theppakadu Road,15,162,11.470979,76.68232,yes,fits
+C016,Thalaikundha - Kallatty - Theppakadu Road,15,185,11.45423,76.679494,yes,fits
+C017,Thalaikundha - Kallatty - Theppakadu Road,18,143,11.466594,76.683695,yes,fits
+C018,Thalaikundha - Kallatty - Theppakadu Road,16,159,11.455296,76.680725,yes,fits
+C019,Thalaikundha - Kallatty - Theppakadu Road,17,183,11.473245,76.681568,yes,fits
+C020,Thalaikundha - Kallatty - Theppakadu Road,22,108,11.473611,76.68226,yes,fits

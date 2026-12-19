@@ -30,7 +30,12 @@
   "curves": 229,
   "synthetic": false,
   "terrain": "hill",
-  "validated": null
+  "validated": {
+   "checked": 20,
+   "yes": 19,
+   "partly": 0,
+   "no": 1
+  }
  },
  "valparai": {
   "name": "valparai",
