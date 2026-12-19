@@ -2,11 +2,12 @@
 
 Usage (from the project folder):
     python run.py                     # Munnar ghat corridor (downloads OSM data the first time)
-    python run.py --corridor demo     # synthetic road, works offline
-    python run.py --corridor custom --lat 10.05 --lon 77.0 --dist 8000 --name myroad
+    python run.py --all               # every built-in corridor (Kerala + Tamil Nadu)
+    python run.py --corridor valparai # one corridor: munnar, kallatty, valparai, yercaud, demo
+    python run.py --corridor custom --lat 10.05 --lon 77.0 --dist 8000 --name myroad --terrain hill
     python run.py --refresh           # download the map data again
 
-Then double-click web/map.html (agency view) or web/drive.html (driver demo).
+Then double-click web/index.html.
 """
 import argparse
 import csv
@@ -25,6 +26,15 @@ CORRIDORS = {
     # Adimali - Munnar section of the Kochi - Dhanushkodi road (NH 85), Idukki, Kerala
     "munnar": {"lat": 10.05, "lon": 77.005, "dist": 8500, "terrain": "hill",
                "label": "Adimali - Munnar ghat corridor, Kerala"},
+    # Kallatty ghat (Ooty - Masinagudi road, 36 hairpins), Nilgiris, Tamil Nadu
+    "kallatty": {"lat": 11.50, "lon": 76.66, "dist": 6000, "terrain": "hill",
+                 "label": "Kallatty ghat (Ooty - Masinagudi), Nilgiris, Tamil Nadu"},
+    # Aliyar - Valparai ghat road (40 hairpins), Coimbatore, Tamil Nadu
+    "valparai": {"lat": 10.42, "lon": 76.97, "dist": 6000, "terrain": "hill",
+                 "label": "Aliyar - Valparai ghat road, Coimbatore, Tamil Nadu"},
+    # Salem - Yercaud ghat road (20 hairpins), Salem, Tamil Nadu
+    "yercaud": {"lat": 11.72, "lon": 78.19, "dist": 6000, "terrain": "hill",
+                "label": "Salem - Yercaud ghat road, Tamil Nadu"},
     "demo": {"lat": 10.05, "lon": 77.00, "dist": 0, "terrain": "plain",
              "label": "Demo ghat road (synthetic, for testing)"},
 }
@@ -116,6 +126,13 @@ def write_outputs(name, label, curves, lines, origin, terrain="plain"):
     cols = ["rank", "id", "level", "road", "radius_m", "safe_kmh", "advisory_kmh", "approach_kmh",
             "gap_kmh", "tangent_m", "deflection_deg", "turn", "unlit", "score", "treatment", "lat", "lon",
             "satellite_link", "satellite_check"]
+    # Keep satellite checks done earlier (validation/satellite_check_<name>.csv), matched by location
+    checks = {}
+    vpath = os.path.join(ROOT, "validation", f"satellite_check_{name}.csv")
+    if os.path.exists(vpath):
+        with open(vpath, encoding="utf-8-sig") as f:
+            for r in csv.DictReader(f):
+                checks[(round(float(r["lat"]), 4), round(float(r["lon"]), 4))] = r["satellite_check"]
     csv_path = os.path.join(out, f"danger_curves_{name}.csv")
     with open(csv_path, "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
@@ -125,7 +142,8 @@ def write_outputs(name, label, curves, lines, origin, terrain="plain"):
             w.writerow([c["rank"], c["id"], c["level"], c["road"], round(c["radius_m"]), round(c["safe_kmh"]),
                         c["advisory_kmh"], round(c["approach_kmh"]), round(c["gap_kmh"]), round(c["tangent_m"]),
                         round(c["deflection_deg"]), c["turn"], c["unlit"], c["score"], c["treatment"],
-                        round(c["lat"], 6), round(c["lon"], 6), link, ""])
+                        round(c["lat"], 6), round(c["lon"], 6), link,
+                        checks.get((round(c["lat"], 4), round(c["lon"], 4)), "")])
 
     keep = ["id", "rank", "level", "road", "highway", "turn", "unlit", "treatment", "advisory_kmh"]
     rnd = ["radius_m", "safe_kmh", "approach_kmh", "gap_kmh", "tangent_m", "deflection_deg", "length_m", "score"]
@@ -150,14 +168,45 @@ def write_outputs(name, label, curves, lines, origin, terrain="plain"):
                         "red_gap": R.RED_GAP_KMH, "amber_gap": R.AMBER_GAP_KMH},
         "terrain": terrain, "curves": gj, "roads": roads, "routes": drive_routes(lines, terrain),
     }
-    with open(os.path.join(ROOT, "web", "data.js"), "w", encoding="utf-8") as f:
-        f.write("window.BENDWISE = " + json.dumps(data) + ";\n")
+    os.makedirs(os.path.join(ROOT, "web", "data"), exist_ok=True)
+    with open(os.path.join(ROOT, "web", "data", f"{name}.js"), "w", encoding="utf-8") as f:
+        f.write("window.BENDWISE_DATA = window.BENDWISE_DATA || {};\n")
+        f.write(f"window.BENDWISE_DATA[{json.dumps(name)}] = " + json.dumps(data) + ";\n")
+    update_index(name, {"name": name, "label": label, "counts": counts, "road_km": data["road_km"],
+                        "curves": len(curves), "synthetic": name == "demo", "terrain": terrain,
+                        "validated": validation_summary(name)})
     return csv_path, counts
+
+
+def validation_summary(name):
+    vpath = os.path.join(ROOT, "validation", f"satellite_check_{name}.csv")
+    if not os.path.exists(vpath):
+        return None
+    with open(vpath, encoding="utf-8-sig") as f:
+        vals = [r["satellite_check"].strip().lower() for r in csv.DictReader(f) if r["satellite_check"].strip()]
+    return {"checked": len(vals), "yes": vals.count("yes"), "partly": vals.count("partly"), "no": vals.count("no")}
+
+
+def update_index(name, entry):
+    """web/corridors.js lists every corridor analysed so far, for the home page and pickers."""
+    path = os.path.join(ROOT, "data", "corridors_index.json")
+    idx = {}
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            idx = json.load(f)
+    idx[name] = entry
+    order = list(CORRIDORS)
+    items = sorted(idx.values(), key=lambda e: (e["synthetic"], order.index(e["name"]) if e["name"] in order else 99))
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(idx, f, indent=1)
+    with open(os.path.join(ROOT, "web", "corridors.js"), "w", encoding="utf-8") as f:
+        f.write("window.BENDWISE_CORRIDORS = " + json.dumps(items) + ";\n")
 
 
 def main():
     ap = argparse.ArgumentParser(description="BendWise curve risk analysis")
-    ap.add_argument("--corridor", default="munnar", help="munnar, demo or custom")
+    ap.add_argument("--corridor", default="munnar", help="munnar, kallatty, valparai, yercaud, demo or custom")
+    ap.add_argument("--all", action="store_true", help="run every built-in corridor")
     ap.add_argument("--lat", type=float)
     ap.add_argument("--lon", type=float)
     ap.add_argument("--dist", type=float, default=8000, help="half-width of the area in metres")
@@ -166,17 +215,30 @@ def main():
     ap.add_argument("--refresh", action="store_true", help="download the map data again")
     a = ap.parse_args()
 
-    if a.corridor == "custom":
+    if a.all:
+        jobs = [(n, c) for n, c in CORRIDORS.items()]
+    elif a.corridor == "custom":
         if a.lat is None or a.lon is None:
             sys.exit("For --corridor custom, give --lat and --lon")
-        name, cfg = a.name, {"lat": a.lat, "lon": a.lon, "dist": a.dist, "terrain": "plain", "label": a.name}
+        jobs = [(a.name, {"lat": a.lat, "lon": a.lon, "dist": a.dist, "terrain": "plain", "label": a.name})]
     elif a.corridor in CORRIDORS:
-        name, cfg = a.corridor, CORRIDORS[a.corridor]
+        jobs = [(a.corridor, CORRIDORS[a.corridor])]
     else:
         sys.exit(f"Unknown corridor '{a.corridor}'. Use: {', '.join(CORRIDORS)} or custom")
 
-    terrain = a.terrain or cfg.get("terrain", "plain")
-    roads = load_roads(name, cfg, a.refresh)
+    for name, cfg in jobs:
+        try:
+            run_one(name, cfg, a.terrain, a.refresh)
+        except SystemExit as e:
+            if len(jobs) == 1:
+                raise
+            print(f"\n  !! {name} skipped: {e}\n")
+    print("\nOpen web/index.html to see the results.")
+
+
+def run_one(name, cfg, terrain_arg, refresh):
+    terrain = terrain_arg or cfg.get("terrain", "plain")
+    roads = load_roads(name, cfg, refresh)
     curves, lines, origin = analyse(roads, terrain)
     csv_path, counts = write_outputs(name, cfg["label"], curves, lines, origin, terrain)
 
@@ -189,7 +251,6 @@ def main():
         print(f"    {c['id']}  {str(c['road'])[:28]:28s}  R={c['radius_m']:4.0f} m  safe {c['safe_kmh']:3.0f} km/h"
               f"  approach {c['approach_kmh']:3.0f} km/h  gap {c['gap_kmh']:3.0f}")
     print(f"  table : {csv_path}")
-    print("  open  : web/map.html (agency view) and web/drive.html (driver demo)")
 
 
 if __name__ == "__main__":

@@ -6,7 +6,8 @@
 <title>BendWise - Curve risk map</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="data.js"></script>
+<script src="corridors.js"></script>
+<script src="common.js"></script>
 <style>
   :root { --red:#d7263d; --amber:#f39c12; --green:#2e9e5b; --ink:#1d2330; --muted:#6b7385; --line:#e4e7ee; }
   * { box-sizing:border-box; }
@@ -16,6 +17,9 @@
   h1 { font-size:22px; margin:0; letter-spacing:-0.3px; }
   h1 span { color:var(--red); }
   .sub { color:var(--muted); font-size:13px; margin-top:4px; }
+  #corr { width:100%; margin-top:10px; padding:7px 8px; border:1px solid var(--line); border-radius:8px; font-family:inherit; font-size:13px; background:#fff; }
+  .ok { background:#e5f5ec; border:1px solid #b6e2c6; color:#1f6b3f; font-size:12px; padding:6px 8px; border-radius:6px; margin-top:8px; }
+  h1 a { color:inherit; text-decoration:none; }
   .warn { background:#fff4d6; border:1px solid #f1d58a; font-size:12px; padding:6px 8px; border-radius:6px; margin-top:8px; }
   #stats { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; padding:12px 20px; border-bottom:1px solid var(--line); }
   .stat { border-radius:8px; padding:8px; text-align:center; cursor:pointer; border:2px solid transparent; user-select:none; }
@@ -46,8 +50,10 @@
 <body>
 <div id="side">
   <div id="head">
-    <h1>Bend<span>Wise</span></h1>
+    <h1><a href="index.html" title="Home">Bend<span>Wise</span></a></h1>
+    <select id="corr" title="Choose a corridor"></select>
     <div class="sub" id="label"></div>
+    <div class="ok" id="valid" style="display:none"></div>
     <div class="warn" id="synth" style="display:none">Synthetic demo road, for testing only. Not real map data.</div>
   </div>
   <div id="stats">
@@ -58,30 +64,30 @@
   <div id="listhead">Fix first: ranked by speed gap</div>
   <div id="list"></div>
   <div id="foot">
-    <a class="btn primary" href="drive.html">Drive mode</a>
+    <a class="btn primary" id="drivelink" href="drive.html">Drive mode</a>
     <button class="btn" id="sat">Satellite view</button>
   </div>
 </div>
 <div id="map"></div>
 
 <script>
-const D = window.BENDWISE;
-if (!D) { document.body.innerHTML = '<p style="padding:30px;font-family:sans-serif">No data yet. Run <b>python run.py</b> first.</p>'; }
+BW.loadCorridor(init);
+function init(D, corridorName) {
+BW.corridorPicker(document.getElementById('corr'), corridorName);
+document.getElementById('drivelink').href = 'drive.html?c=' + corridorName;
+const meta = BW.list().find(c => c.name === corridorName);
+if (meta && meta.validated) { const v = meta.validated, el = document.getElementById('valid');
+  el.textContent = `Satellite check: ${v.yes} of top ${v.checked} confirmed, ${v.partly} partly, ${v.no} map errors`; el.style.display = 'block'; }
 const COL = { red:'#d7263d', amber:'#f39c12', green:'#2e9e5b' };
 document.getElementById('label').textContent = `${D.label} - ${D.road_km} km of road analysed`;
 if (D.synthetic) document.getElementById('synth').style.display = 'block';
 for (const l of ['red','amber','green']) document.getElementById('n-'+l).textContent = D.counts[l];
 
 const map = L.map('map', { zoomControl:true }).setView(D.center, 13);
-const street = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
-  { maxZoom:19, attribution:'&copy; OpenStreetMap contributors' }).addTo(map);
-const sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-  { maxZoom:19, attribution:'Imagery &copy; Esri' });
-let satOn = false;
+const nextBase = BW.baseLayers(map, ['street', 'satellite']);
 document.getElementById('sat').onclick = (e) => {
-  satOn = !satOn;
-  if (satOn) { map.removeLayer(street); sat.addTo(map); e.target.textContent = 'Street view'; }
-  else { map.removeLayer(sat); street.addTo(map); e.target.textContent = 'Satellite view'; }
+  const upcoming = nextBase();
+  e.target.textContent = upcoming === 'satellite' ? 'Satellite view' : 'Street view';
 };
 
 // All analysed roads in grey underneath
@@ -150,6 +156,7 @@ legend.onAdd = () => { const d = L.DomUtil.create('div', 'legend');
 legend.addTo(map);
 
 if (feats.length) map.fitBounds(L.featureGroup(Object.values(layers).map(o => o.line)).getBounds(), { padding:[30,30] });
+}
 </script>
 </body>
 </html>

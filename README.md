@@ -17,23 +17,34 @@ No new hardware, no cameras: one command on a laptop.
 python -m venv .venv
 .venv\Scripts\activate          (Windows)   |   source .venv/bin/activate   (Mac/Linux)
 pip install -r requirements.txt
-python run.py                    (Adimali - Munnar ghat corridor, Kerala)
+python run.py --all              (all built-in corridors, Kerala + Tamil Nadu)
 ```
 
-Then double-click:
+Then double-click **`web/index.html`**. It links the two views:
 
-- `web/map.html`: agency view, the ranked "fix first" list and curve map (street and satellite)
-- `web/drive.html`: driver demo, a car drives the route with and without BendWise voice alerts
-  (pick the road from the dropdown; the roads with the most dangerous bends are listed first after the main road)
+- **Agency map** (`map.html`): the ranked "fix first" list and curve map (street and satellite)
+- **Drive mode** (`drive.html`): a car drives a chosen road with and without BendWise voice alerts
+
+Built-in corridors (all hill terrain):
+
+| Name | Corridor |
+|---|---|
+| `munnar` | Adimali - Munnar ghat corridor, Idukki, Kerala |
+| `kallatty` | Kallatty ghat (Ooty - Masinagudi), Nilgiris, Tamil Nadu |
+| `valparai` | Aliyar - Valparai ghat road, Coimbatore, Tamil Nadu |
+| `yercaud` | Salem - Yercaud ghat road, Tamil Nadu |
 
 Other options:
 
 ```
+python run.py --corridor valparai                   one corridor
 python run.py --corridor demo                       synthetic road, works offline
-python run.py --corridor custom --lat 20.3 --lon 84.1 --dist 8000 --name myroad
+python run.py --corridor custom --lat 20.3 --lon 84.1 --dist 8000 --name myroad --terrain hill
 python run.py --refresh                             download the map data again
 python -m tests.test_curves                         check the curve maths
 ```
+
+Any place in the world with roads in OpenStreetMap works with `--corridor custom`.
 
 ## Outputs
 
@@ -41,7 +52,8 @@ python -m tests.test_curves                         check the curve maths
 |---|---|
 | `outputs/danger_curves_<corridor>.csv` | Every curve ranked by risk, with the suggested fix and a satellite link |
 | `outputs/curves_<corridor>.geojson` | The same curves as map data, for GIS tools or other apps |
-| `web/data.js` | Data for the two web pages |
+| `web/data/<corridor>.js`, `web/corridors.js` | Data for the web pages |
+| `validation/satellite_check_<corridor>.csv` | Satellite checks, kept across reruns |
 
 ## Method
 

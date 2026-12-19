@@ -1,0 +1,63 @@
+{
+ "munnar": {
+  "name": "munnar",
+  "label": "Adimali - Munnar ghat corridor, Kerala",
+  "counts": {
+   "red": 28,
+   "amber": 545,
+   "green": 1050
+  },
+  "road_km": 160.6,
+  "curves": 1623,
+  "synthetic": false,
+  "terrain": "hill",
+  "validated": {
+   "checked": 10,
+   "yes": 8,
+   "partly": 2,
+   "no": 0
+  }
+ },
+ "kallatty": {
+  "name": "kallatty",
+  "label": "Kallatty ghat (Ooty - Masinagudi), Nilgiris, Tamil Nadu",
+  "counts": {
+   "red": 22,
+   "amber": 52,
+   "green": 155
+  },
+  "road_km": 27.7,
+  "curves": 229,
+  "synthetic": false,
+  "terrain": "hill",
+  "validated": null
+ },
+ "valparai": {
+  "name": "valparai",
+  "label": "Aliyar - Valparai ghat road, Coimbatore, Tamil Nadu",
+  "counts": {
+   "red": 10,
+   "amber": 59,
+   "green": 152
+  },
+  "road_km": 20.2,
+  "curves": 221,
+  "synthetic": false,
+  "terrain": "hill",
+  "validated": null
+ },
+ "yercaud": {
+  "name": "yercaud",
+  "label": "Salem - Yercaud ghat road, Tamil Nadu",
+  "counts": {
+   "red": 5,
+   "amber": 60,
+   "green": 306
+  },
+  "road_km": 99.1,
+  "curves": 371,
+  "synthetic": false,
+  "terrain": "hill",
+  "validated": null
+ }
+}

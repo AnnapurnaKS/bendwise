@@ -6,7 +6,8 @@
 <title>BendWise - Drive mode</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="data.js"></script>
+<script src="corridors.js"></script>
+<script src="common.js"></script>
 <style>
   :root { --red:#d7263d; --amber:#f39c12; --green:#2e9e5b; --ink:#141922; --panel:rgba(20,25,34,.92); }
   * { box-sizing:border-box; }
@@ -42,7 +43,7 @@
 </head>
 <body>
 <div id="top">
-  <h1>Bend<span>Wise</span> drive mode</h1>
+  <h1><a href="index.html" style="color:inherit;text-decoration:none">Bend<span>Wise</span></a> drive</h1>
   <button id="play">Play</button>
   <button id="restart">Restart</button>
   <div class="sep"></div>
@@ -51,7 +52,9 @@
   <div class="sep"></div>
   <button data-x="1">1x</button><button data-x="5">5x</button><button data-x="15">15x</button>
   <div class="sep"></div>
-  <a class="b" href="map.html">Back to map</a>
+  <button id="basebtn">Satellite</button>
+  <a class="b" id="maplink" href="map.html">Map</a>
+  <select id="corr" title="Choose a corridor"></select>
   <select id="pick" title="Choose a road to drive"></select>
   <div id="route"></div>
 </div>
@@ -67,18 +70,21 @@
 <div id="chartwrap"><canvas id="chart"></canvas></div>
 
 <script>
-const D = window.BENDWISE;
+BW.loadCorridor(init);
+function init(D, corridorName) {
+BW.corridorPicker(document.getElementById('corr'), corridorName);
+document.getElementById('maplink').href = 'map.html?c=' + corridorName;
 const ROUTES = D ? (D.routes || (D.route ? [D.route] : [])) : [];
 const RI = Math.min(ROUTES.length - 1, Math.max(0, parseInt(new URLSearchParams(location.search).get('r') || '0')));
 const R = ROUTES[RI];
-if (!R) { document.body.innerHTML = '<p style="padding:30px">No route yet. Run <b>python run.py</b> first.</p>'; throw new Error('no data'); }
+if (!R) { document.body.innerHTML = '<p style="padding:30px">No route for this corridor. Run <b>python run.py</b> first.</p>'; return; }
 const COL = { red:'#d7263d', amber:'#f39c12', green:'#2e9e5b' };
 document.getElementById('route').textContent = `${(R.length_m/1000).toFixed(1)} km - ${R.curves.length} bends`;
 const pick = document.getElementById('pick');
 ROUTES.forEach((r, i) => { const o = document.createElement('option'); o.value = i;
-  o.textContent = `${r.name} (${(r.length_m/1000).toFixed(1)} km, ${r.red ?? '?'} red, ${r.amber ?? '?'} amber)`; pick.appendChild(o); });
+  o.textContent = `${r.name} (${(r.length_m/1000).toFixed(1)} km, ${r.red} red)`; pick.appendChild(o); });
 pick.value = RI;
-pick.onchange = () => { location.search = '?r=' + pick.value; };
+pick.onchange = () => { location.search = '?c=' + corridorName + '&r=' + pick.value; };
 document.getElementById('banner').style.display = 'block';
 if (!D.synthetic) document.getElementById('banner').textContent = 'Driver behaviour is an illustrative model, not measured data.';
 
@@ -108,8 +114,8 @@ function segment(s0, s1) {
 
 // ---- map ----
 const map = L.map('map', { zoomControl:false, attributionControl:true });
-L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
-  { maxZoom:19, attribution:'&copy; OpenStreetMap contributors &copy; CARTO' }).addTo(map);
+const nextBase = BW.baseLayers(map, ['dark', 'satellite']);
+document.getElementById('basebtn').onclick = e => { const up = nextBase(); e.target.textContent = up === 'satellite' ? 'Satellite' : 'Dark map'; };
 L.polyline(co.map(c => [c[1], c[0]]), { color:'#8a93a6', weight:5, opacity:.7 }).addTo(map);
 curves.forEach(c => L.polyline(segment(c.s0, c.s1), { color:COL[c.level], weight:9, opacity:.95 })
   .bindTooltip(`${c.id}: safe ${c.safe_kmh} km/h`).addTo(map));
@@ -261,6 +267,7 @@ document.querySelector('[data-x="5"]').classList.add('on');
 window.addEventListener('resize', drawChart);
 reset();
 requestAnimationFrame(loop);
+}
 </script>
 </body>
 </html>
