@@ -9,6 +9,8 @@ No new hardware, no cameras: open data and a laptop.
 
 - **Live prototype:** https://annapurnaks.github.io/bendwise/
 - **Code:** https://github.com/AnnapurnaKS/bendwise
+- **Demo video:** https://drive.google.com/file/d/19JoEtW50j_-PVIgpY5KQOapJ0c0eBxW4/view?usp=drivesdk
+- **Pitch deck:** https://drive.google.com/file/d/1PRgkXLslneFeYASV8eYd51VAuGLqrQiW/view?usp=drivesdk
 
 ---
 
@@ -124,7 +126,7 @@ No hardware is needed; the software and data are free.
 | Test | Conditions | Result |
 |---|---|---|
 | Curve maths (`tests/test_curves.py`) | Synthetic roads with known radii 25, 60, 80, 150 m, dense and sparse (20 m) nodes | All radii measured within 15-25%; a gentle 800 m bend is correctly ignored |
-| Satellite check | Top 10 red bends on the Munnar corridor, Google satellite imagery, by eye | 8 confirmed, 2 real bends but gentler than measured, 0 map errors |
+| Satellite check | Top-ranked bends on two corridors, satellite imagery with the measured circle drawn on each bend, by eye | **27 of 30 confirmed**: Munnar top 10: 8 fit, 2 real but gentler than measured; Kallatty top 20: 19 fit, 1 not a bend (map error) |
 | Robustness (`tests/sensitivity.py`) | Banking 0.05-0.10, friction 0.12-0.18, acceleration 0.4-0.8 m/s^2 | 75-100% of each corridor's top-20 list unchanged |
 | Robustness, road speeds | Assumed road speeds -10% / +10% | Kallatty, Valparai, Yercaud: 85-95% of top 20 unchanged; Munnar: 50-60%. The number of red bends changes a lot |
 | Live warnings, replayed GPS | All four corridors, both directions, simulated GPS with +/- 4 m noise, one fix per second | Every fix matched to the correct road; forward and reverse trips give different warnings, as they should |
@@ -136,8 +138,8 @@ after a long straight; the other 11 are near the edge of a downloaded area.
 
 **Where it fails or is uncertain**
 
-- OpenStreetMap geometry is sometimes simplified, so some radii are off (2 of the top 10 were gentler than measured).
-  Each bend should be confirmed before work.
+- OpenStreetMap geometry is sometimes simplified or wrong: of 30 checked bends, 2 were gentler than measured and 1 was
+  not a bend at all. Each bend should be confirmed before work.
 - Safe speeds use standard design values, not site measurements. The number of red bends, and in Munnar the
   ranking too, depends most on the assumed road speeds, which a pilot should measure.
 - Bends near the edge of a downloaded area assume road speed on the unknown approach (labelled "from the edge of
@@ -149,16 +151,16 @@ after a long straight; the other 11 are near the edge of a downloaded area.
 
 ## 7. Demo and pitch links
 
-- **Demo video:** _link added on submission_
-- **Pitch deck:** _link added on submission_
+- **Demo video (2 min):** https://drive.google.com/file/d/19JoEtW50j_-PVIgpY5KQOapJ0c0eBxW4/view?usp=drivesdk
+- **Pitch deck:** https://drive.google.com/file/d/1PRgkXLslneFeYASV8eYd51VAuGLqrQiW/view?usp=drivesdk
 - **Live prototype:** https://annapurnaks.github.io/bendwise/
 
 ## 8. Team
 
 **Annapurna K S**, Federal Institute of Science and Technology (FISAT), Kerala: problem framing, design, testing
-and validation (satellite checks, replay tests).
+and validation (satellite checks of 30 bends, replay tests).
 
-Map data (c) OpenStreetMap contributors (ODbL), downloaded with
+Built with AI coding assistance (Claude). Map data (c) OpenStreetMap contributors (ODbL), downloaded with
 [osmnx](https://github.com/gboeing/osmnx). Maps drawn with [Leaflet](https://leafletjs.com). Basemaps (c) Esri.
 
 ---
